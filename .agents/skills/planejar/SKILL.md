@@ -1,20 +1,20 @@
 ---
 name: planejar
-description: Planeja uma tarefa do fluxo aif e escreve o contrato que será implementado pelo worker (Reasonix ou Claude Code). Use dentro de uma worktree aberta por `aif open`.
+description: Plans a task in the aif flow and writes the contract that the worker (Reasonix or Claude Code) will implement. Use inside a worktree opened by `aif open`.
 ---
 
-# Planejar uma tarefa do aif
+# Plan an aif task
 
-Leia integralmente `.claude/commands/planejar.md` e siga esse arquivo como o
-protocolo canônico deste papel.
+Read `.claude/commands/planejar.md` in full and follow that file as the canonical
+protocol for this role.
 
-Considere o texto que acompanha a invocação `$planejar` como `$ARGUMENTS` do
-protocolo. Use a descrição mostrada por `aif status` se a invocação não trouxer
-texto suficiente.
+Treat the text that accompanies the `$planejar` invocation as `$ARGUMENTS` of the
+protocol. Use the description shown by `aif status` if the invocation does not
+include enough text.
 
-Preserve especialmente estas fronteiras:
+Preserve these boundaries in particular:
 
-- o único arquivo que pode ser escrito é `.ai/current-task.md`;
-- código-fonte e estado do Git são somente leitura;
-- o resultado final na tela é a linha de status e o bloco para colar no
-  worker, sem `/goal`.
+- the only file that may be written is `.ai/current-task.md`;
+- source code and Git state are read-only;
+- the final output on screen is the status line and the block to paste into the
+  worker, with no `/goal`.

@@ -36,9 +36,9 @@ working repository unless that lifecycle is the behavior being tested.
 Target Bash compatible with macOS and Linux; do not introduce Bash 4+-only
 features or GNU-specific command behavior. Follow the existing script style:
 two-space indentation, `snake_case` function and local-variable names, quoted
-path expansions, and small functions such as `cmd_accept`. Keep user-facing
-messages in Portuguese, matching the current CLI and documentation. Use
-Python 3 only where Bash would make JSON handling unsafe or unclear.
+path expansions, and small functions such as `cmd_accept`. Keep the CLI's
+user-facing messages in Portuguese, as they are today; all documentation is in
+English. Use Python 3 only where Bash would make JSON handling unsafe or unclear.
 
 ## Testing and Workflow Artifacts
 
@@ -51,9 +51,9 @@ command as an editable template for installed projects.
 
 ## Commits and Pull Requests
 
-Use concise Conventional Commit-style subjects already used in history, for
-example `feat: adicionar comando` or `fix: preservar artefatos efêmeros`.
-Keep each commit focused. Pull requests should state the user-visible workflow
-change, name the commands manually exercised, and call out compatibility or
-documentation updates. Include terminal output only when it clarifies a
-behavioral change; screenshots are generally unnecessary for this CLI package.
+Use concise Conventional Commit-style subjects, for example `feat: add command`
+or `fix: preserve ephemeral artifacts`. Keep each commit focused. Pull requests
+should state the user-visible workflow change, name the commands manually
+exercised, and call out compatibility or documentation updates. Include terminal
+output only when it clarifies a behavioral change; screenshots are generally
+unnecessary for this CLI package.

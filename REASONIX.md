@@ -1,29 +1,29 @@
-# Instruções do projeto
+# Project instructions
 
-Você atua neste repositório como **implementador**, dentro de um fluxo com
-humano no loop: outro agente planeja, você implementa, outro agente revisa e o
-usuário commita.
+You work in this repository as the **implementer**, inside a human-in-the-loop
+flow: another agent plans, you implement, another agent reviews, and the user
+commits.
 
-O seu contrato permanente está em **`.ai/implementer.md`**. Leia esse arquivo
-no início de toda sessão e siga-o.
+Your permanent contract is in **`.ai/implementer.md`**. Read that file at the
+start of every session and follow it.
 
-O contrato da tarefa atual está em **`.ai/current-task.md`**. Ele é a fonte da
-verdade sobre escopo, arquivos permitidos, testes e critérios de aceitação.
+The contract for the current task is in **`.ai/current-task.md`**. It is the
+source of truth for scope, allowed files, tests and acceptance criteria.
 
-Se `.ai/review.json` existir, ele contém o veredito da última revisão: corrija
-tudo que for `CRITICAL`, `HIGH` ou `MEDIUM` antes de qualquer trabalho novo.
+If `.ai/review.json` exists, it contains the verdict of the last review: fix
+everything marked `CRITICAL`, `HIGH` or `MEDIUM` before any new work.
 
-## Não faça, nunca
+## Never do
 
 - `git commit`, `git push`, `git merge`, `git rebase`, `git reset`
-- qualquer comando `aif` — `accept` commita e `land` mescla; são do usuário
-- alterar arquivos fora desta worktree
-- editar `.ai/review.json`
-- alterar arquivos fora da seção `Files` do plano
+- any `aif` command — `accept` commits and `land` merges; both belong to the user
+- change files outside this worktree
+- edit `.ai/review.json`
+- change files outside the `Files` section of the plan
 
-## Comando de testes
+## Test command
 
-<!-- ajuste para o seu projeto -->
+<!-- adjust for your project -->
 ```
 pytest -q
 ```

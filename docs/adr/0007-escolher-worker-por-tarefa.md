@@ -1,40 +1,41 @@
-# ADR-0007 — Escolher o worker por tarefa
+# ADR-0007 — Choose the worker per task
 
-- Status: Accepted (modelo e esforço do worker Claude substituídos pelo
+- Status: Accepted (the Claude worker's model and effort were replaced by
   [ADR-0009](0009-worker-claude-com-haiku.md))
-- Data: 2026-09-30
+- Date: 2026-09-30
 
-## Contexto
+## Context
 
-Até aqui o worker era sempre o Reasonix com DeepSeek. É um custo pequeno, mas
-é dinheiro a mais para quem já paga uma assinatura do Claude. Pela assinatura,
-um worker Claude Code com Sonnet não custa nada a mais em dinheiro. Ele gasta
-cota.
+Until now the worker was always Reasonix with DeepSeek. It is a small cost, but
+it is extra money for someone who already pays for a Claude subscription. Under
+the subscription, a Claude Code worker with Sonnet costs nothing extra in money.
+It spends quota instead.
 
-Essa cota é a mesma do orquestrador. O worker é o papel que mais consome
-tokens: lê código, edita, roda testes, lê a saída e tenta de novo. Um worker
-Claude que esgota a janela de uso no meio de uma tarefa trava junto o
-`/revisar` do Opus. O DeepSeek tem o efeito oposto: tira a parte pesada da
-cota. Ele também é de outra família de modelo, e o orquestrador tem mais
-chance de pegar um erro de um autor com vieses diferentes dos seus.
+That quota is the same as the orchestrator's. The worker is the role that
+consumes the most tokens: it reads code, edits, runs tests, reads the output and
+tries again. A Claude worker that exhausts the usage window in the middle of a
+task also stalls the Opus `/revisar`. DeepSeek has the opposite effect: it takes
+the heavy part off the quota. It is also from another model family, so the
+orchestrator is more likely to catch an error from an author with different
+biases from its own.
 
-Nenhum dos dois workers é melhor em todas as situações. A escolha depende da
-cota disponível e do tamanho da tarefa, e isso muda de uma tarefa para outra.
-É a mesma situação que o ADR-0005 resolveu para o orquestrador.
+Neither worker is better in every situation. The choice depends on the available
+quota and the size of the task, and that changes from one task to another. It is
+the same situation ADR-0005 resolved for the orchestrator.
 
-## Decisão
+## Decision
 
-`aif open` pergunta o worker logo depois do orquestrador, com duas opções:
+`aif open` asks for the worker right after the orchestrator, with two options:
 
-1. **Reasonix + DeepSeek**: o padrão, com o comportamento atual.
+1. **Reasonix + DeepSeek**: the default, with the current behavior.
 2. **Claude Code + Sonnet**.
 
-A resposta vai para o campo `worker` de `.aif/current.json`. `--worker
-reasonix|claude` faz a seleção sem menu. `AIF_WORKER` só muda o padrão inicial
-do menu. Tarefas antigas sem esse campo são lidas como `reasonix`.
+The answer goes into the `worker` field of `.aif/current.json`. `--worker
+reasonix|claude` makes the selection without a menu. `AIF_WORKER` only changes
+the menu's initial default. Old tasks without this field are read as `reasonix`.
 
-O worker Claude roda em outra sessão do Claude Code, aberta na worktree com o
-comando que o `aif` imprime:
+The Claude worker runs in a separate Claude Code session, opened in the worktree
+with the command that `aif` prints:
 
 ```bash
 claude --model "${AIF_WORKER_MODEL:-sonnet}" --effort "${AIF_WORKER_EFFORT:-medium}" \
@@ -43,64 +44,61 @@ claude --model "${AIF_WORKER_MODEL:-sonnet}" --effort "${AIF_WORKER_EFFORT:-medi
   --append-system-prompt-file REASONIX.md
 ```
 
-- **Contrato.** Os dois workers usam o mesmo contrato. O Reasonix lê o
-  `REASONIX.md` sozinho, e o Claude o recebe por
-  `--append-system-prompt-file`. Nos dois casos o arquivo aponta para
-  `.ai/implementer.md`. O nome continua `REASONIX.md` para não quebrar
-  projetos já instalados, em que ele guarda o comando de testes editado pelo
-  usuário.
-- **Travas.** As proibições do ADR-0006 viram regras `permissions.deny` em
-  `.claude/aif-worker.json`: `git commit`, `push`, `merge`, `rebase`, `reset`,
-  qualquer `aif`, escrita em `.ai/review.json` e invocação de `planejar` e
-  `revisar`. Uma regra `Bash(git commit *)` casa pelo começo do comando e
-  deixa passar `git -c user.name=x commit`, justamente o que um modelo tenta
-  quando falta identidade no Git. Por isso cada subcomando também ganha a forma
-  `Bash(git * commit *)`. Uma regra `Edit(...)` cobre todas as ferramentas de
-  escrita de arquivo. As regras não entram em `.claude/settings.json`: esse
-  arquivo também vale para o orquestrador Claude Code na mesma worktree, e um
-  deny de escrita em `.ai/review.json` ali bloquearia o próprio `/revisar`.
-  Com `--settings`, as regras valem só na sessão do worker.
-- **Modo de permissão.** `acceptEdits`: edições passam direto, e comandos de
-  shell, como os testes, pedem aprovação. As regras deny valem em qualquer
-  modo.
-- **Modelo e esforço.** Sonnet com esforço médio por padrão. `AIF_WORKER_MODEL`
-  e `AIF_WORKER_EFFORT` sobrescrevem sem editar o pacote.
-- **Handoff.** O bloco que o orquestrador imprime é o mesmo para os dois
-  workers e passa a dizer "cole na sessão do worker". O orquestrador não sabe qual
-  worker foi escolhido, porque o estado fica no checkout principal. Quem diz
-  onde colar é o `aif status`.
+- **Contract.** Both workers use the same contract. Reasonix reads `REASONIX.md`
+  on its own, and Claude receives it through `--append-system-prompt-file`. In
+  both cases the file points to `.ai/implementer.md`. The name stays
+  `REASONIX.md` so as not to break projects already installed, where it holds
+  the test command the user edited.
+- **Guardrails.** The prohibitions from ADR-0006 become `permissions.deny` rules
+  in `.claude/aif-worker.json`: `git commit`, `push`, `merge`, `rebase`, `reset`,
+  any `aif` call, writes to `.ai/review.json`, and invocation of `planejar` and
+  `revisar`. A rule `Bash(git commit *)` matches from the start of the command
+  and lets `git -c user.name=x commit` through — exactly what a model tries when
+  Git identity is missing. That is why each subcommand also gets the form
+  `Bash(git * commit *)`. An `Edit(...)` rule covers all file-writing tools. The
+  rules do not go in `.claude/settings.json`: that file also applies to the Claude
+  Code orchestrator in the same worktree, and a write deny on `.ai/review.json`
+  there would block its own `/revisar`. With `--settings`, the rules apply only
+  in the worker's session.
+- **Permission mode.** `acceptEdits`: edits pass straight through, and shell
+  commands, such as the tests, ask for approval. The deny rules apply in any mode.
+- **Model and effort.** Sonnet at medium effort by default. `AIF_WORKER_MODEL`
+  and `AIF_WORKER_EFFORT` override them without editing the package.
+- **Handoff.** The block the orchestrator prints is the same for both workers and
+  now says "paste into the worker session". The orchestrator does not know which
+  worker was chosen, because the state lives in the main checkout. `aif status`
+  is what tells the user where to paste.
 
-## Consequências
+## Consequences
 
-- Com o worker Claude, uma tarefa não gera gasto fora da assinatura, mas gasta
-  mais cota. Por isso o Reasonix continua como padrão, e o Claude fica para
-  quando houver folga de cota.
-- Diferente do `reasonix.toml`, o `.claude/aif-worker.json` não guarda estado
-  local. É arquivo do pacote: o `install` o copia, ele é commitado e as travas
-  do worker Claude valem em qualquer máquina que clone o projeto.
-- Um "sempre permitir" na sessão do worker Claude grava
-  `.claude/settings.local.json` dentro da worktree. Esse arquivo é estado
-  local, como o `.reasonix/`. `aif open` o põe no `.gitignore` e `aif accept`
-  nunca o commita.
-- Com Claude orquestrando e Claude implementando, as duas sessões usam o mesmo
-  projeto `.claude/`. Os hooks de notificação disparam nas duas, o que é
-  desejável. A statusline também aparece nas duas.
-- Qualquer orquestrador combina com qualquer worker. As instruções de worker
-  no `/planejar` e no `/revisar` precisam de redação neutra nos três
-  adaptadores (Claude Code, Codex e OpenCode).
-- O estado precisa aceitar tarefas antigas sem o campo `worker`.
-- As formas `Bash(git * <subcomando> *)` também barram comandos inofensivos
-  que contêm a palavra, como `git log --grep commit` ou `git stash push`. É um
-  falso positivo raro no trabalho de um worker, e ele pode ser contornado com
-  outra formulação.
+- With the Claude worker, a task generates no spending outside the subscription,
+  but it uses more quota. That is why Reasonix remains the default, and Claude is
+  kept for when there is quota to spare.
+- Unlike `reasonix.toml`, `.claude/aif-worker.json` holds no local state. It is a
+  package file: `install` copies it, it is committed, and the Claude worker's
+  guardrails apply on any machine that clones the project.
+- An "Always allow" in the Claude worker session writes
+  `.claude/settings.local.json` inside the worktree. That file is local state,
+  like `.reasonix/`. `aif open` puts it in `.gitignore` and `aif accept` never
+  commits it.
+- With Claude orchestrating and Claude implementing, both sessions use the same
+  project `.claude/` folder. The notification hooks fire in both, which is
+  desirable. The statusline appears in both as well.
+- Any orchestrator works with any worker. The worker instructions in `/planejar`
+  and `/revisar` need neutral wording across the three adapters (Claude Code,
+  Codex and OpenCode).
+- The state must accept old tasks without the `worker` field.
+- The `Bash(git * <subcommand> *)` forms also block harmless commands that contain
+  the word, such as `git log --grep commit` or `git stash push`. It is a rare
+  false positive in a worker's work, and it can be avoided with a different phrasing.
 
-## Relações
+## Relations
 
-- Aplica ao worker o mesmo desenho do
+- Applies to the worker the same design as
   [ADR-0005](0005-escolher-orquestrador-por-tarefa.md).
-- Mantém o [ADR-0006](0006-worker-em-modo-normal-com-contrato-enxuto.md) para
-  o Reasonix. Para o worker Claude, o equivalente das travas do
-  `reasonix.toml` é o `.claude/aif-worker.json`.
-- Preserva o [ADR-0001](0001-separar-orquestracao-implementacao-e-aceite.md):
-  continua não havendo um mesmo agente que implementa e aprova, ainda que os
-  dois possam ser da mesma família de modelo.
+- Keeps [ADR-0006](0006-worker-em-modo-normal-com-contrato-enxuto.md) for
+  Reasonix. For the Claude worker, the equivalent of the `reasonix.toml`
+  guardrails is `.claude/aif-worker.json`.
+- Preserves [ADR-0001](0001-separar-orquestracao-implementacao-e-aceite.md): there
+  is still no single agent that both implements and approves, even when both
+  belong to the same model family.

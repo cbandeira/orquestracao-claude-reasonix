@@ -1,31 +1,31 @@
-# ADR-0001 — Separar orquestração, implementação e aceite humano
+# ADR-0001 — Separate orchestration, implementation and human acceptance
 
 - Status: Accepted
-- Data: 2026-08-27
+- Date: 2026-08-27
 
-## Contexto
+## Context
 
-Um único agente que planeja, implementa, revisa e commita avalia o próprio
-trabalho e pode abrir o portão que deveria controlá-lo. Também reduz a
-visibilidade do usuário sobre mudanças de escopo e sobre o momento em que o
-código passa a integrar o histórico.
+A single agent that plans, implements, reviews and commits evaluates its own
+work and can open the gate that is supposed to control it. It also reduces the
+user's visibility into scope changes and into the moment when code becomes part
+of the history.
 
-## Decisão
+## Decision
 
-Separar o fluxo em três autoridades:
+Split the flow across three authorities:
 
-- o orquestrador planeja e revisa;
-- o Reasonix implementa e testa dentro do contrato;
-- o usuário aceita, valida em execução e integra.
+- the orchestrator plans and reviews;
+- Reasonix implements and tests within the contract;
+- the user accepts, validates in execution and integrates.
 
-O orquestrador não corrige código durante a revisão. O worker não revisa nem
-commita. O `aif accept` permanece uma ação explícita do usuário.
+The orchestrator does not fix code during review. The worker does not review
+or commit. `aif accept` remains an explicit action by the user.
 
-## Consequências
+## Consequences
 
-- O veredito vem de um modelo diferente daquele que escreveu a implementação.
-- O usuário precisa transferir o `/goal` entre interfaces e acionar os portões.
-- O processo custa mais turnos, mas torna escopo, responsabilidade e falhas mais
-  observáveis.
-- Automatizar o ciclo inteiro sem preservar autoridades distintas contrariaria
-  esta decisão.
+- The verdict comes from a different model than the one that wrote the implementation.
+- The user has to transfer the `/goal` between interfaces and trigger the gates.
+- The process costs more turns, but makes scope, responsibility and failures
+  more observable.
+- Automating the whole cycle without preserving distinct authorities would go
+  against this decision.

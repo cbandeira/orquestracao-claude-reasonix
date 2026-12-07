@@ -1,57 +1,57 @@
-# Loop manual orquestrador ⇄ worker — passo a passo
+# Orchestrator ⇄ worker manual loop — step by step
 
-O `ai-flow` continua existindo e continua funcionando. O que muda aqui é quem
-dirige: os modelos rodam nas GUIs, na sua frente, e o `aif` faz o papel de
-cartório — git, validação, commit e integração. Nada roda escondido em
-`subprocess`.
+`ai-flow` still exists and still works. What changes here is who drives: the
+models run in their GUIs, in front of you, and `aif` plays the registry office —
+git, validation, commit and integration. Nothing runs hidden in a `subprocess`.
 
-Para o mapa de componentes e suas fronteiras, consulte `ARQUITETURA.md`. Para
-as justificativas históricas das decisões, consulte `docs/adr/`.
+For the component map and its boundaries, see `ARQUITETURA.md`. For the historical
+reasons behind the decisions, see `docs/adr/`.
 
-São três papéis e dois agentes. O **orquestrador** planeja e revisa; o
-**worker** implementa; você commita e integra. O orquestrador pode ser Claude
-Code, Codex ou OpenCode — os três seguem o mesmo protocolo. O worker pode ser o
-Reasonix, com DeepSeek, ou uma segunda sessão do Claude Code, com Haiku.
+There are three roles and two agents. The **orchestrator** plans and reviews; the
+**worker** implements; you commit and integrate. The orchestrator can be Claude
+Code, Codex or OpenCode — all three follow the same protocol. The worker can be
+Reasonix, with DeepSeek, or a second Claude Code session, with Haiku.
 
 ---
 
-## O que tem neste pacote
+## What is in this package
 
-| Arquivo | Onde vai | Para que serve |
+| File | Where it goes | What it is for |
 |---|---|---|
-| `aif` | `~/.local/bin/aif` | o cartório: worktree, semáforo, validação, commit, merge |
-| `.claude/commands/planejar.md` | raiz do projeto | o prompt do papel de planejador |
-| `.claude/commands/revisar.md` | raiz do projeto | o prompt do papel de revisor |
-| `.agents/skills/planejar/SKILL.md` | raiz do projeto | a Skill `$planejar` do Codex |
-| `.agents/skills/revisar/SKILL.md` | raiz do projeto | a Skill `$revisar` do Codex |
-| `.codex/config.toml` | raiz do projeto | perfil do orquestrador: repositório somente leitura e `.ai/` gravável |
-| `.codex/hooks.json` | raiz do projeto | notificação quando o Codex termina |
-| `.codex/hooks/aif-notify.sh` | raiz do projeto | implementação portátil da notificação |
-| `.opencode/commands/*.md` | raiz do projeto | symlinks para os dois de cima |
-| `.opencode/agents/planejador.md` | raiz do projeto | as travas de ferramenta do planejador no OpenCode |
-| `.opencode/agents/revisor.md` | raiz do projeto | idem, para o revisor |
-| `.claude/settings.json` | raiz do projeto | statusline com tokens + notificações — **mesclar, não sobrescrever** |
-| `.claude/aif-worker.json` | raiz do projeto | `deny` do worker Claude Code para commit/merge/`aif`/veredito, carregado só na sessão dele |
-| `.ai/implementer.md` | raiz do projeto | contrato permanente do worker |
-| `REASONIX.md` | raiz do projeto | instruções do worker: o Reasonix as carrega sozinho, o worker Claude Code as recebe no system prompt |
-| `reasonix.toml` | raiz do projeto, **fora do git** | config local do Reasonix: `deny` para commit/merge/`aif` e skills só por `/skill` |
+| `aif` | `~/.local/bin/aif` | the registry office: worktree, traffic light, validation, commit, merge |
+| `.claude/commands/planejar.md` | project root | the planner role's prompt |
+| `.claude/commands/revisar.md` | project root | the reviewer role's prompt |
+| `.agents/skills/planejar/SKILL.md` | project root | the Codex `$planejar` Skill |
+| `.agents/skills/revisar/SKILL.md` | project root | the Codex `$revisar` Skill |
+| `.codex/config.toml` | project root | orchestrator profile: read-only repository and writable `.ai/` |
+| `.codex/hooks.json` | project root | notification when Codex finishes |
+| `.codex/hooks/aif-notify.sh` | project root | portable implementation of the notification |
+| `.opencode/commands/*.md` | project root | symlinks to the two files above |
+| `.opencode/agents/planejador.md` | project root | OpenCode tool guardrails for the planner |
+| `.opencode/agents/revisor.md` | project root | same, for the reviewer |
+| `.claude/settings.json` | project root | statusline with tokens + notifications — **merge, do not overwrite** |
+| `.claude/aif-worker.json` | project root | Claude Code worker `deny` for commit/merge/`aif`/verdict, loaded only in its session |
+| `.ai/implementer.md` | project root | the worker's permanent contract |
+| `REASONIX.md` | project root | worker instructions: Reasonix loads them on its own; the Claude Code worker receives them in its system prompt |
+| `reasonix.toml` | project root, **outside git** | local Reasonix config: `deny` for commit/merge/`aif` and skills only via `/skill` |
 
-O corpo de cada comando é **um só**. O Claude Code lê `.claude/commands/`, o
-OpenCode chega ao mesmo arquivo por `.opencode/commands/`, e as Skills do Codex
-são adaptadores curtos que mandam carregar esse protocolo canônico. Você edita
-`.claude/commands/planejar.md` e os três recebem a mudança.
+The body of each command is **one single file**. Claude Code reads
+`.claude/commands/`, OpenCode reaches the same file through `.opencode/commands/`,
+and the Codex Skills are short adapters that tell Codex to load that canonical
+protocol. You edit `.claude/commands/planejar.md` and all three pick up the change.
 
-Os `agents/` existem porque o OpenCode não tem o campo `allowed-tools` do
-Claude Code: lá a restrição de ferramenta mora no agente, e o comando aponta
-para ele pelo campo `agent:`. O efeito é o mesmo — o planejador só escreve
-`.ai/current-task.md`, o revisor só escreve `.ai/review.json`, e o `bash` de
-ambos nega tudo menos os comandos de leitura. No Codex, o perfil
-`aif-orchestrator` lê a worktree e só permite escrita no diretório `.ai/`; os
-prompts restringem essa escrita aos dois artefatos do contrato.
+The `agents/` files exist because OpenCode does not have Claude Code's
+`allowed-tools` field: there, the tool restriction lives in the agent, and the
+command points to it through the `agent:` field. The effect is the same — the
+planner only writes `.ai/current-task.md`, the reviewer only writes
+`.ai/review.json`, and the `bash` of both denies everything except the read-only
+commands. In Codex, the `aif-orchestrator` profile reads the worktree and allows
+writes only to the `.ai/` directory; the prompts restrict those writes to the two
+contract artifacts.
 
 ---
 
-## 1. Instalação, uma vez por máquina
+## 1. Installation, once per machine
 
 ```bash
 mkdir -p ~/.local/bin
@@ -60,167 +60,164 @@ chmod +x ~/.local/bin/aif
 aif --help
 ```
 
-Se `aif` não for encontrado, falta `~/.local/bin` no `PATH`.
+If `aif` is not found, `~/.local/bin` is missing from your `PATH`.
 
-Dependências: `git`, `bash` e `python3`. O `jq` só é necessário para a
-statusline do Claude Code, e as notificações usam o que existir — `notify-send`
-(pacote `libnotify-bin`) no Linux, `osascript` no macOS.
+Dependencies: `git`, `bash` and `python3`. `jq` is only needed for the Claude Code
+statusline, and notifications use whatever is available — `notify-send` (package
+`libnotify-bin`) on Linux, `osascript` on macOS.
 
-**Linux e macOS.** O `aif` roda nos dois. Ele não usa nada de bash 4+, então o
-bash 3.2 que vem no macOS basta, e evita de propósito as ferramentas cujo
-comportamento diverge entre GNU e BSD: nada de `sed -i`, `readlink -f` ou
-`iconv //TRANSLIT`. Onde a divergência apareceria — a normalização do slug da
-branch —, o trabalho é feito em `python3`, que dá o mesmo resultado nos dois
-sistemas e em qualquer locale.
+**Linux and macOS.** `aif` runs on both. It uses nothing from bash 4+, so the
+bash 3.2 that ships with macOS is enough, and it deliberately avoids tools whose
+behavior differs between GNU and BSD: no `sed -i`, `readlink -f` or
+`iconv //TRANSLIT`. Where the difference would show — normalizing the branch slug —
+the work is done in `python3`, which gives the same result on both systems and in
+any locale.
 
-Duas coisas no macOS não vêm de fábrica e você instala à parte: o `python3`
-(vem com as Command Line Tools do Xcode) e o `jq`, se quiser a statusline.
+Two things on macOS do not come by default and you install separately: `python3`
+(it comes with the Xcode Command Line Tools) and `jq`, if you want the statusline.
 
-## 2. Instalação, uma vez por projeto
+## 2. Installation, once per project
 
 ```bash
-aif install /caminho/do/seu/projeto
+aif install /path/to/your/project
 ```
 
-Rode da raiz deste pacote — ou de qualquer lugar, passando `--from <raiz do
-pacote>`. Ele instala os arquivos da tabela acima e **nunca sobrescreve**: o
-que já existe no destino fica como está, e ele diz na tela o que pulou. Os dois
-`.opencode/commands/` ele cria como symlink relativo; se o sistema de arquivos
-não aceitar symlink, ele cai para cópia e avisa.
+Run it from the root of this package — or from anywhere, passing `--from <package
+root>`. It installs the files in the table above and **never overwrites**: what
+already exists in the destination stays as it is, and it tells you on screen what
+it skipped. It creates the two `.opencode/commands/` as relative symlinks; if the
+filesystem does not accept symlinks, it falls back to copying and warns you.
 
-As pastas `.opencode/`, `.agents/` e `.codex/` são instaladas sempre. São
-pequenas e inertes para as ferramentas que não as leem. Isso é de propósito:
-trocar de orquestrador na tarefa seguinte não exige reinstalar nada.
+The `.opencode/`, `.agents/` and `.codex/` folders are always installed. They are
+small and inert for tools that do not read them. That is deliberate: switching
+orchestrators on the next task requires no reinstall.
 
-Se já existir `.codex/config.toml`, o instalador acrescenta somente o perfil
-`aif-orchestrator`; um perfil com esse nome que já exista é preservado. Em
-`.codex/hooks.json`, os hooks são mesclados por conteúdo e não são duplicados.
-O perfil não vira padrão do projeto: o comando que o `open` imprime o ativa
-somente naquela sessão do Codex.
+If `.codex/config.toml` already exists, the installer only adds the
+`aif-orchestrator` profile; an existing profile with that name is preserved. In
+`.codex/hooks.json`, hooks are merged by content and not duplicated. The profile
+does not become the project default: the command `open` prints activates it only
+in that Codex session.
 
-O `reasonix.toml` é diferente dos outros: é estado local, como o `.reasonix/`,
-e fica fora do git. O Reasonix o lê por cima de `~/.reasonix/config.toml` e,
-até a v1.39.4, **também escreve nele** — cada "Always allow" que você clica
-vira uma regra `allow` ali, com caminho absoluto, e o arquivo é criado se não
-existir. Commitado, ele sujaria o diff de toda tarefa. A partir da v1.39.5, o
-Reasonix grava esses "Always allow" em `~/.reasonix/project-grants.json`, por
-pasta, e ignora `mode` e `allow` de um arquivo de projeto: o `reasonix.toml`
-só pode restringir. O `aif` o mantém fora do git do mesmo jeito, porque as
-versões anteriores continuam gravando nele. Por isso o `install` o põe no
-`.gitignore` (e avisa se ele já estiver commitado), o `aif open` o copia da raiz
-para dentro de cada worktree, como faz com o `.ai/implementer.md`, e o
-`aif accept` nunca o commita. O do pacote traz duas chaves:
+`reasonix.toml` is different from the others: it is local state, like `.reasonix/`,
+and it stays outside git. Reasonix reads it on top of `~/.reasonix/config.toml`
+and, up to v1.39.4, **also writes to it** — each "Always allow" you click becomes an
+`allow` rule there, with an absolute path, and the file is created if it does not
+exist. Committed, it would pollute the diff of every task. From v1.39.5, Reasonix
+writes those "Always allow" entries to `~/.reasonix/project-grants.json`, per folder,
+and ignores `mode` and `allow` in a project file: `reasonix.toml` can only restrict.
+`aif` still keeps it out of git because earlier versions keep writing to it. That is
+why `install` adds it to `.gitignore` (and warns if it is already committed),
+`aif open` copies it from the root into each worktree, as it does with
+`.ai/implementer.md`, and `aif accept` never commits it. The package's version has
+two keys:
 
-- `[permissions] deny` barra `git commit`, `push`, `merge`, `rebase`, `reset`,
-  qualquer `aif` e escrita em `.ai/review.json`. É o "Não faça, nunca" do
-  `REASONIX.md` aplicado pela ferramenta, não só pedido ao modelo: `deny` vence
-  em qualquer modo de permissão, inclusive Full access, e é checado em cada
-  trecho de um comando composto. Uma regra como `git commit:*` compara as
-  palavras iniciais do comando e deixaria passar `git -c user.name=x commit`,
-  `git -C . commit` ou `git --no-pager commit`. Por isso cada subcomando tem
-  também `git * commit` e `git * commit ?*`, que o Reasonix lê como curinga.
-  O `?*` exige um espaço depois do subcomando, e um arquivo como
-  `commit_notes.txt` não é barrado. O efeito colateral é raro:
-  `git log --grep commit` também é barrado, e `--grep=commit` passa.
-- `[skills] disable_implicit_invocation = true` impede o modelo de descobrir e
-  invocar skills sozinho — você ainda as chama com `/skill`. Isso tira do worker
-  as skills de review embutidas do Reasonix, que duplicariam o `/revisar` sem ter
-  o plano, e também os `planejar`/`revisar` de `.agents/skills/`: o Reasonix
-  varre `.agents/` e `.claude/` do projeto atrás de skills e comandos.
+- `[permissions] deny` blocks `git commit`, `push`, `merge`, `rebase`, `reset`, any
+  `aif` call and writes to `.ai/review.json`. It is the "never do" list of
+  `REASONIX.md` enforced by the tool, not merely requested from the model: `deny`
+  wins in any permission mode, including Full access, and is checked on every part of
+  a compound command. A rule like `git commit:*` compares the leading words of the
+  command and would let `git -c user.name=x commit`, `git -C . commit` or
+  `git --no-pager commit` through. That is why each subcommand also gets
+  `git * commit` and `git * commit ?*`, which Reasonix reads as wildcards. The `?*`
+  requires a space after the subcommand, so a file like `commit_notes.txt` is not
+  blocked. The rare side effect: `git log --grep commit` is also blocked, while
+  `--grep=commit` passes.
+- `[skills] disable_implicit_invocation = true` stops the model from discovering and
+  invoking skills on its own — you can still call them with `/skill`. This removes
+  from the worker Reasonix's built-in review skills, which would duplicate `/revisar`
+  without having the plan, and also the `planejar`/`revisar` in `.agents/skills/`:
+  Reasonix scans the project's `.agents/` and `.claude/` folders for skills and commands.
 
-Se o projeto já tiver um `reasonix.toml` — o caso comum é um que o próprio
-Reasonix escreveu, só com `allow` —, o `install` acrescenta o `deny` e o
-`disable_implicit_invocation` que faltam e não mexe no resto. Uma dessas chaves
-que já exista fica como está, com aviso; com `--force`, ele troca só o valor
-dela e guarda o arquivo anterior em `.bak`. Um projeto instalado antes da
-versão 1.4.1 do pacote mantém o `deny` antigo, sem os curingas: rode
-`aif install --force` para trocá-lo.
+If the project already has a `reasonix.toml` — the common case is one that Reasonix
+itself wrote, containing only `allow` — `install` adds the missing `deny` and
+`disable_implicit_invocation` and leaves the rest alone. If one of those keys already
+exists, it stays as it is, with a warning; with `--force`, it replaces only that key's
+value and keeps the previous file in `.bak`. A project installed before package
+version 1.4.1 keeps the old `deny`, without the wildcards: run `aif install --force`
+to replace it.
 
-Atenção a um detalhe que depende da versão do Reasonix. Até a v1.39.4, listas
-não se somam entre arquivos: o `deny` do projeto **substitui** o da config
-global dentro dele. Se você mantém regras `deny` lá, o `install` avisa, e você
-as copia para o `reasonix.toml`. A partir da v1.39.5, as duas listas se somam,
-e o `install` não avisa quando encontra essa versão no `PATH`.
+Pay attention to a detail that depends on the Reasonix version. Up to v1.39.4, lists
+do not add up across files: the project's `deny` **replaces** the global config's
+inside that project. If you keep `deny` rules there, `install` warns you, and you copy
+them into `reasonix.toml`. From v1.39.5, the two lists add up, and `install` does not
+warn when it finds that version on the `PATH`.
 
-O `.claude/settings.json` tem tratamento à parte, porque é o único do pacote
-que costuma disputar espaço com algo que já existe. Um projeto que já usa
-Claude Code guarda as permissões dele nesse arquivo, e copiar por cima apaga
-essas permissões em silêncio — você só descobre quando o Claude Code volta a
-pedir confirmação para tudo. Se não há conflito, o `install` copia e segue. Se
-a statusline e os hooks já estiverem instalados — no `settings.json` ou no
-`settings.local.json`, tanto faz, porque o Claude Code soma os dois —, ele diz
-onde estão e não mexe em nada. Só quando sobra o que instalar, e o arquivo já
-existe, é que ele para e pergunta:
+`.claude/settings.json` gets special handling, because it is the only file in the
+package that often competes with something already there. A project that already uses
+Claude Code keeps its permissions in that file, and copying over it silently erases
+them — you only find out when Claude Code starts asking for confirmation for
+everything again. If there is no conflict, `install` copies and moves on. If the
+statusline and hooks are already installed — in `settings.json` or
+`settings.local.json`, it makes no difference, because Claude Code merges both — it
+tells you where they are and does not touch anything. Only when something is left to
+install and the file already exists does it stop and ask:
 
-- **1 — `.claude/settings.local.json`**, que não é versionado. É o padrão, e
-  evita impor as suas notificações a quem mais mexa no repositório. Se o
-  `.gitignore` ainda não ignora esse arquivo, o `install` acrescenta a linha.
-- **2 — mesclar no `settings.json` que já existe.** A mesclagem é aditiva e só:
-  não remove chave, não troca valor que já está lá, e rodar duas vezes não
-  duplica hook.
-- **3 — pular**, e você resolve à mão.
+- **1 — `.claude/settings.local.json`**, which is not versioned. It is the default, and
+  it avoids imposing your notifications on anyone else working in the repository. If
+  `.gitignore` does not yet ignore that file, `install` adds the line.
+- **2 — merge into the existing `settings.json`.** The merge is additive and only that:
+  it removes no key, replaces no value that is already there, and running it twice
+  does not duplicate a hook.
+- **3 — skip**, and you resolve it by hand.
 
-Essa checagem é por conteúdo, não por arquivo existir. É o que evita o caso
-chato: instalar de novo escolhendo o outro arquivo não sobrescreveria nada —
-duplicaria, e cada parada do Claude Code viraria duas notificações.
+This check is by content, not by whether the file exists. That prevents the annoying
+case: installing again and choosing the other file would not overwrite anything — it
+would duplicate, and every Claude Code stop would become two notifications.
 
-Depois **ajuste duas coisas**:
+Then **adjust two things**:
 
-- em `REASONIX.md`, o comando de testes do projeto. É a última seção, e o
-  `pytest -q` que vem lá é só um exemplo. O comando precisa rodar da raiz da
-  worktree sem `cd` antes, terminar sozinho (nada de watch mode) e devolver o
-  código de saída certo — é por ele que o worker sabe se pode reportar
-  `PRONTO`. Não aponte para uma suíte que exige banco ou container de pé: ela
-  falha por falta de infra e o worker reporta `BLOQUEADO` sem que nada esteja
-  quebrado.
-- em `.ai/implementer.md`, nada — ele é genérico de propósito. Regra permanente
-  do projeto vai no `.ai/decisions.md`, que os três papéis leem; o
-  `implementer.md` só muda se a regra for sobre como o *worker* se comporta.
+- in `REASONIX.md`, the project's test command. It is the last section, and the
+  `pytest -q` there is only an example. The command must run from the root of the
+  worktree without a `cd` beforehand, finish on its own (no watch mode) and return the
+  right exit code — that is how the worker knows whether it can report `READY`. Do not
+  point it at a suite that needs a running database or container: it fails for lack of
+  infrastructure and the worker reports `BLOCKED` even though nothing is broken.
+- in `.ai/implementer.md`, nothing — it is generic on purpose. A permanent project rule
+  goes in `.ai/decisions.md`, which all three roles read; `implementer.md` only changes
+  if the rule is about how the *worker* behaves.
 
-Por fim, **commite**. Não é zelo, é requisito: o `aif open` monta a worktree com
-`git worktree add`, então ela contém só o que está commitado na branch base. O
-`.ai/implementer.md` e o `.ai/decisions.md` o `aif` copia à mão para dentro da
-worktree, e por isso sobrevivem sem commit — e o `reasonix.toml` também, que
-nem deve ser commitado; o `REASONIX.md`, o `.claude/commands/`, `.agents/`,
-`.codex/` e `.opencode/` não — sem commit, a
-worktree abre sem as instruções e o comando de planejar não aparece no
-orquestrador.
+Finally, **commit**. It is not a courtesy, it is a requirement: `aif open` builds the
+worktree with `git worktree add`, so the worktree contains only what is committed on
+the base branch. `.ai/implementer.md` and `.ai/decisions.md` are copied into the
+worktree by `aif` by hand, which is why they survive without a commit — and so does
+`reasonix.toml`, which should not be committed anyway. `REASONIX.md`,
+`.claude/commands/`, `.agents/`, `.codex/` and `.opencode/` do not — without a commit,
+the worktree opens without the instructions and the planning command does not appear
+in the orchestrator.
 
 ```bash
-cd /caminho/do/seu/projeto && git add REASONIX.md .ai .claude .agents .codex .opencode; git status --short
+cd /path/to/your/project && git add REASONIX.md .ai .claude .agents .codex .opencode; git status --short
 ```
 
-Se você rodou o `install` com `--force`, os `*.bak` que ele deixou ao lado dos
-arquivos atualizados entram junto no `git add`. Eles não são do projeto: tire-os
-do stage com `git reset -q -- '*.bak'` antes de commitar. E se o `.gitignore` do
-projeto cobrir alguma pasta do pacote — um `.agents/`, por exemplo —, o
-`git add` reclama dela; o `install` avisa quando isso acontece, porque um
-arquivo novo ali nunca chegaria à worktree.
+If you ran `install` with `--force`, the `*.bak` files it left next to the updated
+files get swept into `git add`. They do not belong to the project: unstage them with
+`git reset -q -- '*.bak'` before committing. And if the project's `.gitignore` covers
+a package folder — an `.agents/`, for example — `git add` complains about it; `install`
+warns when that happens, because a new file there would never reach the worktree.
 
-Leia esse `git status` antes de commitar. Tudo que veio do pacote é arquivo
-novo, e arquivo novo aparece como `A`. Um `M` ali significa que algo do projeto
-mudou — o `install` não faz isso sozinho, mas a sua mesclagem manual pode ter
-feito. Desfaça com `git checkout HEAD -- <arquivo>` se não for o que você
-queria.
+Read that `git status` before committing. Everything that came from the package is a
+new file, and new files show as `A`. An `M` there means something in the project
+changed — `install` does not do that on its own, but your manual merge may have. Undo
+it with `git checkout HEAD -- <file>` if it is not what you wanted.
 
-Se você esquecer, o `aif open` avisa antes de criar a worktree e pergunta se
-quer seguir assim mesmo. Ele lista o que ficou de fora e distingue os dois
-casos — arquivo nunca commitado e arquivo commitado com alteração pendente.
-Vale prestar atenção nesse aviso: o sintoma aparece longe da causa. A worktree
-nasce sem os comandos, e o que você vê é o orquestrador abrindo sem encontrar
-o comando de planejar, sem nada apontando para o commit que faltou.
+If you forget, `aif open` warns before creating the worktree and asks whether you want
+to proceed anyway. It lists what was left out and distinguishes the two cases — a file
+never committed and a committed file with pending changes. Pay attention to that
+warning: the symptom appears far from the cause. The worktree is born without the
+commands, and what you see is the orchestrator opening without finding the planning
+command, with nothing pointing to the commit that was missing.
 
-Se o projeto já tem `.ai/decisions.md` do `ai-flow`, ele é aproveitado: o `aif`
-copia esse arquivo para dentro de cada worktree, e os três papéis o leem.
+If the project already has a `.ai/decisions.md` from `ai-flow`, it is reused: `aif`
+copies that file into each worktree, and all three roles read it.
 
-## 3. Escolhendo o orquestrador, e preparando as duas janelas
+## 3. Choosing the orchestrator, and preparing the two windows
 
-O orquestrador é quem planeja e revisa. Os três escrevem os mesmos
-`.ai/current-task.md` e `.ai/review.json`, e o `aif` valida todos do mesmo
-jeito. A escolha acontece ao abrir cada tarefa:
+The orchestrator is the one who plans and reviews. All three write the same
+`.ai/current-task.md` and `.ai/review.json`, and `aif` validates all of them the same
+way. The choice happens when you open each task:
 
 ```bash
-aif open "Adicionar rate limiting no endpoint de login"
+aif open "Add rate limiting on the login endpoint"
 
 Qual orquestrador será usado nesta tarefa?
 
@@ -229,16 +226,16 @@ Qual orquestrador será usado nesta tarefa?
   3  OpenCode
 ```
 
-O valor fica em `.aif/current.json` até `land` ou `drop`, portanto outro
-terminal continua vendo a escolha correta. Não há alteração em `.bashrc` nem
-export persistente. `AIF_ORCHESTRATOR` continua aceito como padrão da seleção;
-para scripts, pule a pergunta explicitamente:
+The value is stored in `.aif/current.json` until `land` or `drop`, so another terminal
+still sees the correct choice. Nothing changes in `.bashrc` and there is no persistent
+`export`. `AIF_ORCHESTRATOR` is still accepted as the default for the selection; for
+scripts, skip the question explicitly:
 
 ```bash
-aif open --orchestrator codex "Adicionar rate limiting no endpoint de login"
+aif open --orchestrator codex "Add rate limiting on the login endpoint"
 ```
 
-Logo depois vem a pergunta do worker:
+Right after comes the worker question:
 
 ```
 Qual worker vai implementar?
@@ -247,129 +244,125 @@ Qual worker vai implementar?
   2  Claude Code + claude-haiku-5-5 (esforço medium)
 ```
 
-O padrão é o Reasonix. Os dois cumprem o mesmo contrato, e a diferença é de
-custo e de viés. O Reasonix cobra à parte, mas pouco, e tira a parte que mais
-consome tokens da sua cota do Claude. O worker Claude Code não custa nada além
-da assinatura, mas gasta a mesma cota do orquestrador: se ele esgotar a janela
-de uso no meio da tarefa, o `/revisar` fica esperando junto. E um revisor pega
-mais erro de um autor de outra família de modelo. Use o Claude quando tiver
-folga de cota e o Reasonix nas tarefas longas. `AIF_WORKER` muda o padrão do
-menu, `--worker claude` pula a pergunta, e `AIF_WORKER_MODEL` e
-`AIF_WORKER_EFFORT` trocam o modelo e o esforço do worker Claude (padrão
-`claude-haiku-5-5` e `medium`). Ver ADR-0007 e ADR-0009.
+The default is Reasonix. Both fulfill the same contract, and the difference is cost and
+bias. Reasonix charges separately, but little, and takes the part that consumes the most
+tokens off your Claude quota. The Claude Code worker costs nothing beyond the
+subscription, but it spends the same quota as the orchestrator: if it exhausts the usage
+window in the middle of a task, `/revisar` waits along with it. And a reviewer catches
+more errors from an author of a different model family. Use Claude when you have quota
+to spare and Reasonix for long tasks. `AIF_WORKER` changes the menu's default,
+`--worker claude` skips the question, and `AIF_WORKER_MODEL` and `AIF_WORKER_EFFORT`
+change the model and effort of the Claude worker (defaults `claude-haiku-5-5` and
+`medium`). See ADR-0007 and ADR-0009.
 
-Diferenças reais entre os orquestradores, para você escolher com os olhos abertos:
+Real differences between the orchestrators, so you choose with your eyes open:
 
-- **As travas de ferramenta.** No Claude Code elas vêm do `allowed-tools` do
-  próprio comando; no OpenCode, do agente em `.opencode/agents/`. A do OpenCode
-  é mais apertada num ponto: ela restringe *quais caminhos* podem ser escritos,
-  então o planejador literalmente não consegue tocar em código. O
-  `allowed-tools` do Claude Code concede `Write` sem restrição de destino — a
-  regra "não escreva código" ali é o prompt pedindo. No Codex, o perfil
-  `aif-orchestrator` bloqueia código e Git e permite escrita só em `.ai/`.
-- **A chamada.** Claude Code e OpenCode usam `/planejar` e `/revisar`; Codex
-  usa `$planejar` e `$revisar`.
-- **Status e notificações.** Claude Code tem statusline e notificações. Codex
-  recebe notificação pelo hook `Stop`. OpenCode não lê nenhum desses arquivos.
+- **Tool guardrails.** In Claude Code they come from the `allowed-tools` of the command
+  itself; in OpenCode, from the agent in `.opencode/agents/`. OpenCode's is tighter in one
+  respect: it restricts *which paths* can be written, so the planner literally cannot
+  touch code. Claude Code's `allowed-tools` grants `Write` without restriction on the
+  target — the "don't write code" rule there is the prompt asking. In Codex, the
+  `aif-orchestrator` profile blocks code and Git and allows writes only to `.ai/`.
+- **The invocation.** Claude Code and OpenCode use `/planejar` and `/revisar`; Codex uses
+  `$planejar` and `$revisar`.
+- **Status and notifications.** Claude Code has a statusline and notifications. Codex
+  receives a notification through the `Stop` hook. OpenCode reads none of these files.
 
-Escolhido isso, a ideia é não ter que caçar janela. Duas montagens:
+With that chosen, the idea is not to hunt for windows. Two setups:
 
-Com o worker Claude Code, são duas sessões do Claude na mesma pasta: abra o
-worker num terminal separado, com o comando que o `aif open` imprime (passo 6).
-Com o Reasonix:
+With the Claude Code worker, there are two Claude sessions in the same folder: open the
+worker in a separate terminal, with the command that `aif open` prints (step 6). With
+Reasonix:
 
-**A — tudo num VS Code só (recomendado).** Instale a extensão do orquestrador
-que você escolheu e a extensão do Reasonix (`SivanLiu.reasonix-agent`, que sobe
-o backend `reasonix acp` local — a CLI precisa estar instalada antes). Abra a
-worktree como pasta e deixe os dois painéis lado a lado.
+**A — everything in a single VS Code (recommended).** Install the extension of the
+orchestrator you chose and the Reasonix extension (`SivanLiu.reasonix-agent`, which starts
+the local `reasonix acp` backend — the CLI must be installed first). Open the worktree as
+a folder and keep the two panels side by side.
 
-**B — dois apps desktop.** O orquestrador no app dele e o Reasonix no app dele.
-Aí o alt-tab volta, mas as notificações avisam quando é a hora no Claude Code e
-no Codex.
+**B — two desktop apps.** The orchestrator in its app and Reasonix in its app. Alt-tab
+comes back, but the notifications tell you when it is time in Claude Code and in Codex.
 
-## 4. Abrindo uma tarefa
+## 4. Opening a task
 
 ```bash
-aif open "Adicionar rate limiting no endpoint de login"
+aif open "Add rate limiting on the login endpoint"
 ```
 
-Depois da seleção, o `aif` imprime o comando exato para abrir o orquestrador
-e, com o worker Claude Code, também o do worker. Para Codex, será:
+After the selection, `aif` prints the exact command to open the orchestrator and, with the
+Claude Code worker, also the one for the worker. For Codex, it will be:
 
 ```bash
 codex -c 'default_permissions="aif-orchestrator"'
 ```
 
-Na primeira abertura de cada worktree, confirme que você confia no projeto;
-sem essa confiança o Codex deliberadamente não carrega configuração e Skills
-locais. O perfil exige Codex 0.138.0 ou mais recente.
+On the first opening of each worktree, confirm that you trust the project; without that
+trust Codex deliberately does not load local configuration and Skills. The profile requires
+Codex 0.138.0 or newer.
 
-Os comandos do `aif` funcionam de qualquer lugar do repositório, **inclusive de
-dentro da worktree da tarefa** — ele sempre resolve a worktree principal, que é
-onde o estado mora. As duas exceções são `land` e `drop`, que recusam rodar de
-dentro da worktree que iriam remover.
+The `aif` commands work from anywhere in the repository, **including from inside the task's
+worktree** — it always resolves the main worktree, which is where the state lives. The two
+exceptions are `land` and `drop`, which refuse to run from inside the worktree they would
+remove.
 
-Isso cria a branch `ai/adicionar-rate-limiting-no-endpoint-de-login`, a worktree
-em `../.ai-flow-worktrees/<projeto>/<slug>/`, e imprime o caminho. Mesma
-convenção de branch do `ai-flow` — os dois convivem sem brigar, desde que você
-não tenha tarefa ativa nos dois ao mesmo tempo.
+This creates the branch `ai/add-rate-limiting-on-the-login-endpoint`, the worktree at
+`../.ai-flow-worktrees/<project>/<slug>/`, and prints the path. Same branch convention as
+`ai-flow` — the two coexist without fighting, as long as you do not have an active task in
+both at the same time.
 
-O `<projeto>` no meio do caminho não é enfeite. O diretório fica **fora** do
-repositório, porque uma worktree dentro dele é uma segunda cópia do projeto
-dentro de si mesmo, e tudo que varre a árvore passa a varrer as duas — um
-`eslint .`, o contexto de um `docker build`, um script que inventaria
-dependências. Mas ficar fora significa que projetos irmãos, sob o mesmo
-diretório-pai, dividem o mesmo `.ai-flow-worktrees/`. Sem o nome do projeto no
-caminho, duas tarefas com a mesma descrição em repositórios diferentes disputam
-o mesmo diretório — e o `git worktree add` falha *depois* de criar a branch,
-deixando uma branch órfã que faz a tentativa seguinte reclamar da coisa errada.
+The `<project>` in the middle of the path is not decoration. The directory lives **outside**
+the repository, because a worktree inside it is a second copy of the project inside itself,
+and everything that walks the tree ends up walking both — an `eslint .`, the context of a
+`docker build`, a script that inventories dependencies. But living outside means that sibling
+projects under the same parent directory share the same `.ai-flow-worktrees/`. Without the
+project name in the path, two tasks with the same description in different repositories
+would fight over the same directory — and `git worktree add` fails *after* creating the
+branch, leaving an orphan branch that makes the next attempt complain about the wrong thing.
 
-Se preferir outro lugar, `AIF_WORKTREE_DIR` aceita qualquer caminho, relativo à
-raiz do repositório ou absoluto.
+If you prefer another place, `AIF_WORKTREE_DIR` accepts any path, relative to the repository
+root or absolute.
 
 ```bash
 cd "$(aif cd)"
 ```
 
-Abra os dois agentes **nessa pasta**. Isso importa: é a worktree que isola a
-tarefa, e é lá que os artefatos vivem.
+Open both agents **in this folder**. It matters: the worktree is what isolates the task, and
+that is where the artifacts live.
 
-## 5. Planejar (orquestrador)
+## 5. Planning (orchestrator)
 
-No Claude Code ou OpenCode, dentro da worktree:
-
-```
-/planejar Adicionar rate limiting no endpoint de login
-```
-
-No Codex:
+In Claude Code or OpenCode, inside the worktree:
 
 ```
-$planejar Adicionar rate limiting no endpoint de login
+/planejar Add rate limiting on the login endpoint
 ```
 
-Ele lê o código, escreve `.ai/current-task.md` e termina imprimindo uma linha
-de status e um bloco pronto para colar no worker. **Leia o plano antes de seguir** — é o momento mais barato
-de corrigir rumo. Editar o `current-task.md` à mão é uso previsto; o validador
-só exige que as seções `## Plan` e `## Acceptance criteria` continuem lá, com
-esses nomes em inglês.
+In Codex:
 
-Confira quando quiser:
+```
+$planejar Add rate limiting on the login endpoint
+```
+
+It reads the code, writes `.ai/current-task.md`, and finishes by printing a status line and a
+block ready to paste into the worker. **Read the plan before moving on** — it is the cheapest
+moment to correct course. Editing `current-task.md` by hand is an intended use; the validator
+only requires the `## Plan` and `## Acceptance criteria` sections to remain there, with those
+exact names.
+
+Check whenever you like:
 
 ```bash
 aif status
 ```
 
-## 6. Implementar (worker)
+## 6. Implementing (worker)
 
-`aif status` diz qual worker esta tarefa usa. O bloco que o orquestrador
-imprime é o mesmo para os dois.
+`aif status` says which worker this task uses. The block the orchestrator prints is the same
+for both.
 
-### Com o worker Claude Code
+### With the Claude Code worker
 
-Num terminal separado, dentro da worktree, abra o worker com o comando que o
-`aif open` imprimiu — o `aif status` repete esse comando enquanto for a vez
-do worker:
+In a separate terminal, inside the worktree, open the worker with the command that `aif open`
+printed — `aif status` repeats that command while it is the worker's turn:
 
 ```bash
 CLAUDE_CODE_EFFORT_LEVEL=medium claude --model claude-haiku-5-5 \
@@ -377,51 +370,45 @@ CLAUDE_CODE_EFFORT_LEVEL=medium claude --model claude-haiku-5-5 \
   --append-system-prompt-file REASONIX.md
 ```
 
-Cada parte tem motivo:
+Each part has a reason:
 
-- `CLAUDE_CODE_EFFORT_LEVEL=medium` fixa o esforço só nesta sessão. Não é
-  `--effort` porque essa variável, se estiver exportada no seu shell, passa
-  por cima da flag.
-- `--model claude-haiku-5-5` usa o ID completo. Num Claude Code antigo, o
-  alias `haiku` abre o Haiku 4.5, que não tem esforço e ignora o `medium` sem
-  avisar. Mantenha o `claude` atualizado (`claude update`): uma versão que
-  ainda não conhece o Haiku 5.5 avisa `unrecognized_model`, mas usa o modelo
-  e o esforço certos.
-- `--append-system-prompt-file REASONIX.md` entrega ao Claude o mesmo contrato
-  que o Reasonix lê sozinho, e ele manda ler `.ai/implementer.md`.
-- `--settings .claude/aif-worker.json` carrega as travas só nesta sessão:
-  `deny` para commit, push, merge, rebase, reset — inclusive com opções
-  antes do subcomando, como `git -c … commit` —, qualquer `aif`, escrita em
-  `.ai/review.json` e as skills `planejar` e `revisar`. Se estivessem no
-  `settings.json` do projeto, travariam também o `/revisar` de um orquestrador
-  Claude Code na mesma worktree.
-- `--permission-mode acceptEdits` deixa as edições passarem direto e pede sua
-  aprovação para comandos de shell, como os testes. Um "sempre permitir" grava
-  `.claude/settings.local.json` na worktree, que o `aif accept` nunca commita.
+- `CLAUDE_CODE_EFFORT_LEVEL=medium` fixes the effort only for this session. It is not
+  `--effort` because that variable, if exported in your shell, overrides the flag.
+- `--model claude-haiku-5-5` uses the full ID. In an old Claude Code, the `haiku` alias
+  opens Haiku 4.5, which has no effort setting and silently ignores `medium`. Keep `claude`
+  up to date (`claude update`): a version that does not yet know Haiku 5.5 warns
+  `unrecognized_model`, but still uses the right model and effort.
+- `--append-system-prompt-file REASONIX.md` gives Claude the same contract that Reasonix reads
+  on its own, and it tells it to read `.ai/implementer.md`.
+- `--settings .claude/aif-worker.json` loads the guardrails only in this session: `deny` for
+  commit, push, merge, rebase, reset — including with options before the subcommand, such as
+  `git -c … commit` —, any `aif` call, writes to `.ai/review.json`, and the `planejar` and
+  `revisar` skills. If they lived in the project's `settings.json`, they would also block
+  `/revisar` for a Claude Code orchestrator in the same worktree.
+- `--permission-mode acceptEdits` lets edits pass straight through and asks for your approval
+  for shell commands, such as the tests. An "always allow" writes `.claude/settings.local.json`
+  in the worktree, which `aif accept` never commits.
 
-Cole o bloco e deixe rodando. Quando o worker encerrar com `PRONTO`, volte ao
-orquestrador. Na correção de uma reprovação, cole o bloco novo na mesma
-sessão.
+Paste the block and let it run. When the worker finishes with `READY`, go back to the
+orchestrator. When correcting a rejection, paste the new block into the same session.
 
-### Com o Reasonix
+### With Reasonix
 
-Antes de colar, confira a barra do Reasonix:
+Before pasting, check Reasonix's bar:
 
-- no **+**, não selecione Goal nem Plan — sem nada selecionado, o modo é Normal;
-- na permissão, **Workspace access**, não Full access nem Read only.
+- under the **+**, do not select Goal or Plan — with nothing selected, the mode is Normal;
+- for permission, **Workspace access**, not Full access or Read only.
 
-Depois copie o bloco que o orquestrador imprimiu — só o que está dentro do
-bloco de código — e cole no Reasonix. É um *task contract* enxuto: o request, as
-restrições próprias do plano e a linha de encerramento. O resto — não commitar,
-ficar dentro de `Files`, formato do relatório, quando pausar — o worker já
-recebe do `REASONIX.md`, que o Reasonix carrega sozinho a cada turno.
+Then copy the block the orchestrator printed — only what is inside the code block — and paste
+it into Reasonix. It is a lean *task contract*: the request, the plan's own constraints and the
+closing line. The rest — not committing, staying inside `Files`, the report format, when to
+pause — the worker already receives from `REASONIX.md`, which Reasonix loads on its own every turn.
 
-Por que não Goal: no Reasonix, Goal não tem limite padrão de rodadas, turnos,
-tempo nem de rodadas sem progresso. Ele segue até o próprio modelo julgar a
-tarefa concluída ou travada — e já prendeu o worker em loop. Em modo Normal, o
-turno acaba quando o worker reporta, e o `.ai/implementer.md` limita a 3 as
-tentativas de consertar um teste vermelho. Se um dia você usar Goal mesmo
-assim, ponha um teto na config global:
+Why not Goal: in Reasonix, Goal has no default limit on rounds, turns, time or rounds without
+progress. It continues until the model itself judges the task complete or stuck — and it has
+already trapped the worker in a loop. In Normal mode, the turn ends when the worker reports, and
+`.ai/implementer.md` caps fix attempts on a red test at 3. If you ever use Goal anyway, put a
+ceiling in the global config:
 
 ```toml
 # ~/.reasonix/config.toml
@@ -429,181 +416,166 @@ assim, ponha um teto na config global:
 goal_token_budget = 20000000
 ```
 
-Plan também fica de fora: ele faz o Reasonix escrever e confirmar um plano
-próprio, e o plano desta tarefa já existe e foi lido por você.
+Plan is also left out: it makes Reasonix write and confirm a plan of its own, and this task's plan
+already exists and has been read by you.
 
-Por que Workspace access: Full access pula a aprovação de ferramenta, e aí a
-única trava que sobra é o `deny` do `reasonix.toml`. Read only não deixa o
-worker escrever.
+Why Workspace access: Full access skips tool approval, and then the only guardrail left is the
+`deny` in `reasonix.toml`. Read only does not let the worker write.
 
-Deixe rodando. Ele lê `REASONIX.md` → `.ai/implementer.md` → `.ai/current-task.md`,
-implementa, roda os testes e encerra com:
+Let it run. It reads `REASONIX.md` → `.ai/implementer.md` → `.ai/current-task.md`, implements,
+runs the tests and ends with:
 
 ```
-PRONTO → devolva ao orquestrador.
+READY → hand back to the orchestrator.
 ```
 
-Se aparecer `CONFLITO DE PLANO`, não force: volte ao orquestrador e replaneje.
-É o worker dizendo que o mapa não bate com o território.
+If `PLAN CONFLICT` appears, do not force it: go back to the orchestrator and replan. It is the
+worker saying the map does not match the territory.
 
-## 7. Revisar (orquestrador)
+## 7. Reviewing (orchestrator)
 
-De volta ao Claude Code ou OpenCode, na mesma sessão:
+Back in Claude Code or OpenCode, in the same session:
 
 ```
 /revisar
 ```
 
-No Codex:
+In Codex:
 
 ```
 $revisar
 ```
 
-Ele lê o diff contra o plano, escreve `.ai/review.json` e termina de um dos
-dois jeitos:
+It reads the diff against the plan, writes `.ai/review.json` and finishes in one of two ways:
 
-- **REPROVADO** — imprime um bloco de correção. Cola no worker, volta
-  ao passo 6. O worker vai tratar só o que é `CRITICAL`, `HIGH` e `MEDIUM`.
-- **APROVADO** — manda você rodar `aif accept`.
+- **REJECTED** — prints a fix block. Paste it into the worker, back to step 6. The worker will
+  address only the `CRITICAL`, `HIGH` and `MEDIUM` items.
+- **APPROVED** — tells you to run `aif accept`.
 
-## 8. Commitar (você)
+## 8. Committing (you)
 
 ```bash
 aif accept
 ```
 
-O `aif` revalida o `review.json` do zero — schema, campos obrigatórios,
-severidades — e aplica a regra que o `ai-flow` já aplicava: **um veredito
-`approved` que lista uma questão bloqueante vale como `changes_required`**.
-Só depois disso ele commita, na branch da tarefa. Sem push, sem merge, sem
-tocar na base. Ficam de fora do commit o `.ai/current-task.md`, o
-`.ai/review.json`, o `.reasonix/`, o `reasonix.toml` e o
-`.claude/settings.local.json`: plano, veredito e estado local dos apps são
-efêmeros e por worktree — commitá-los faz a tarefa seguinte nascer
-com o plano e o `approved` da anterior.
+`aif` revalidates `review.json` from scratch — schema, required fields, severities — and applies
+the rule `ai-flow` already applied: **an `approved` verdict that lists a blocking issue counts as
+`changes_required`**. Only after that does it commit, on the task branch. No push, no merge, no
+touching the base. Left out of the commit are `.ai/current-task.md`, `.ai/review.json`, `.reasonix/`,
+`reasonix.toml` and `.claude/settings.local.json`: the plan, the verdict and the apps' local state
+are ephemeral and per worktree — committing them would make the next task start with the previous
+task's plan and `approved`.
 
-Por que não deixar o orquestrador commitar sozinho? Porque foi ele que escreveu
-o veredito. Um portão que o próprio revisado abre não é um portão — é
-decoração. `aif accept` é uma tecla; a independência vale a tecla.
+Why not let the orchestrator commit on its own? Because it is the one who wrote the verdict. A gate
+that the reviewed party opens is not a gate — it is decoration. `aif accept` is one keystroke; the
+independence is what matters.
 
-## 9. Testar (você, de verdade)
+## 9. Testing (you, for real)
 
-`accept` não é `testado`. A revisão **leu o diff**; ela não rodou o código, não
-subiu o serviço, não tocou no banco. Tudo que o portão garante é que um segundo
-modelo olhou a mudança e não achou nada bloqueante — o que não é pouco, mas
-também não é execução.
+`accept` is not `tested`. The review **read the diff**; it did not run the code, start the service
+or touch the database. All the gate guarantees is that a second model looked at the change and found
+nothing blocking — which is not nothing, but it is not execution either.
 
-A worktree continua de pé justamente para isto. Vá até ela e exercite a
-mudança como ela vai rodar em produção: mesma configuração, mesmos dados,
-mesmos serviços externos.
+The worktree stays up precisely for this. Go to it and exercise the change the way it will run in
+production: same configuration, same data, same external services.
 
 ```bash
 cd "$(aif cd)"
-git diff main...ai/<slug>   # o que exatamente vai entrar
-<a suíte de testes do projeto>
-<o sistema rodando de verdade>
+git diff main...ai/<slug>   # exactly what is going to land
+<the project's test suite>
+<the system actually running>
 ```
 
-## 10. Integrar (você)
+## 10. Integrating (you)
 
 ```bash
 aif land
 ```
 
-Um comando, três coisas: mescla a branch da tarefa na base, remove a worktree e
-apaga a branch. Rode da raiz do repositório — o `aif` recusa se você estiver
-*dentro* da worktree que sumiria debaixo dos seus pés.
+One command, three things: it merges the task branch into the base, removes the worktree and
+deletes the branch. Run it from the repository root — `aif` refuses if you are *inside* the worktree
+that would disappear from under your feet.
 
-Ele não exige árvore limpa: o git já recusa sozinho um `checkout` ou um `merge`
-que atropelaria trabalho local. Se der conflito, o `land` **desfaz o merge e
-não muda nada**, mostrando o motivo e sugerindo o rebase:
+It does not require a clean tree: git itself already refuses a `checkout` or a `merge` that would
+trample local work. If there is a conflict, `land` **undoes the merge and changes nothing**, showing
+the reason and suggesting a rebase:
 
 ```bash
-git -C "$(aif cd)" rebase main   # resolva os conflitos lá
-aif land                         # e tente de novo
+git -C "$(aif cd)" rebase main   # resolve the conflicts there
+aif land                         # and try again
 ```
 
-Nada disso empurra para o `origin`. O `land` termina imprimindo o `git push`
-sugerido e para ali — a última porta antes do código sair da sua máquina
-continua sendo sua.
+None of this pushes to `origin`. `land` finishes by printing the suggested `git push` and stops there
+— the last door before the code leaves your machine remains yours.
 
-Se em vez de integrar você quiser jogar fora, `aif drop` remove worktree e
-branch (com aviso, se a tarefa já tinha sido aceita).
-
----
-
-## Vendo tokens e sendo avisado
-
-Claude Code e Codex recebem notificações quando terminam. O OpenCode não lê os
-arquivos de hook do pacote e precisa ser acompanhado pela própria janela.
-
-O `.claude/settings.json` do pacote faz duas coisas:
-
-**Statusline** com modelo, projeto, custo acumulado e tokens da sessão — algo
-como `[Opus] tap-list | $0.42 | 53k tok`. Os nomes dos campos que a statusline
-recebe podem mudar entre versões; se a linha vier vazia, confira a referência
-em `code.claude.com/docs/en/hooks`. Para consulta pontual, `/context` e `/cost`
-resolvem sem configurar nada.
-
-**Hooks `Stop` e `Notification`** avisam quando o Claude termina ou quando
-precisa de você. Cada hook procura primeiro o `notify-send` do Linux e cai para
-o `osascript` do macOS, então o mesmo `settings.json` serve nos dois; se não
-achar nenhum dos dois, não faz nada e não atrapalha. Os hooks disparam igual no
-terminal, nas extensões de IDE, no app desktop e na web — então funciona em
-qualquer das duas montagens do passo 3. O `.codex/hooks.json` fornece ao Codex
-uma notificação `Stop` equivalente, sem a statusline de custo/tokens.
-
-No lado do Reasonix, o app desktop já mostra o loop de ferramentas, as
-aprovações e os checkpoints por turno. Workspace access aprova sozinho o
-trabalho comum dentro da worktree, e o que importa continua travado: o `deny`
-do `reasonix.toml` barra commit, merge e `aif` em qualquer modo, e o sandbox
-limita a escrita à worktree. Na CLI, o equivalente é
-`reasonix --permission-mode auto`.
+If instead of integrating you want to throw it away, `aif drop` removes the worktree and branch (with
+a warning, if the task had already been accepted).
 
 ---
 
-## O semáforo, para quando você perder o fio
+## Seeing tokens and getting notified
+
+Claude Code and Codex receive notifications when they finish. OpenCode does not read the package's
+hook files and has to be watched in its own window.
+
+The package's `.claude/settings.json` does two things:
+
+**Statusline** with model, project, accumulated cost and session tokens — something like
+`[Opus] tap-list | $0.42 | 53k tok`. The field names the statusline receives can change between
+versions; if the line comes out empty, check the reference at `code.claude.com/docs/en/hooks`. For a
+one-off check, `/context` and `/cost` work without any configuration.
+
+**`Stop` and `Notification` hooks** tell you when Claude finishes or needs you. Each hook looks first
+for Linux's `notify-send` and falls back to macOS's `osascript`, so the same `settings.json` works on
+both; if neither is found, it does nothing and gets out of the way. The hooks fire the same way in the
+terminal, in IDE extensions, in the desktop app and on the web — so they work in either setup from
+step 3. `.codex/hooks.json` gives Codex an equivalent `Stop` notification, without the cost/token
+statusline.
+
+On the Reasonix side, the desktop app already shows the tool loop, the approvals and the per-turn
+checkpoints. Workspace access approves ordinary work inside the worktree on its own, and what matters
+stays locked: the `deny` in `reasonix.toml` blocks commit, merge and `aif` in any mode, and the sandbox
+limits writes to the worktree. In the CLI, the equivalent is `reasonix --permission-mode auto`.
+
+---
+
+## The traffic light, for when you lose the thread
 
 ```bash
 aif status
 ```
 
-| Estado | Próximo passo |
+| State | Next step |
 |---|---|
-| plano ausente ou inválido | orquestrador: `/planejar` ou `$planejar` |
-| plano ok, sem mudanças de código | worker (Reasonix em modo Normal, ou Claude Code): cole o bloco |
-| mudanças de código, sem revisão | orquestrador: `/revisar` ou `$revisar` |
-| revisão exige mudanças | worker: cole o bloco de correção |
-| revisão aprovada | `aif accept` |
-| aceita, integração pendente | teste de verdade, depois `aif land` |
+| plan missing or invalid | orchestrator: `/planejar` or `$planejar` |
+| plan ok, no code changes | worker (Reasonix in Normal mode, or Claude Code): paste the block |
+| code changes, no review | orchestrator: `/revisar` or `$revisar` |
+| review requires changes | worker: paste the fix block |
+| review approved | `aif accept` |
+| accepted, integration pending | test for real, then `aif land` |
 
-Comandos completos: `install`, `open`, `cd`, `status`, `verify`, `accept`,
-`land`, `drop`.
+Full commands: `install`, `open`, `cd`, `status`, `verify`, `accept`, `land`, `drop`.
 
-Variáveis de ambiente: `AIF_BRANCH_PREFIX` (padrão `ai`), `AIF_WORKTREE_DIR`
-(padrão `../.ai-flow-worktrees`), `AIF_COMMIT_PREFIX` (padrão `feat`) e
-`AIF_ORCHESTRATOR` (padrão inicial `claude`; aceita `codex` e `opencode`),
-`AIF_WORKER` (padrão inicial `reasonix`; aceita `claude`), `AIF_WORKER_MODEL`
-(padrão `claude-haiku-5-5`) e `AIF_WORKER_EFFORT` (padrão `medium`). O orquestrador e o
-worker efetivos são escolhidos e salvos por `aif open`.
+Environment variables: `AIF_BRANCH_PREFIX` (default `ai`), `AIF_WORKTREE_DIR` (default
+`../.ai-flow-worktrees`), `AIF_COMMIT_PREFIX` (default `feat`) and `AIF_ORCHESTRATOR` (initial
+default `claude`; accepts `codex` and `opencode`), `AIF_WORKER` (initial default `reasonix`; accepts
+`claude`), `AIF_WORKER_MODEL` (default `claude-haiku-5-5`) and `AIF_WORKER_EFFORT` (default `medium`).
+The effective orchestrator and worker are chosen and saved by `aif open`.
 
-Enquanto houver uma tarefa aceita e não integrada, o `aif open` recusa abrir
-outra — feche o ciclo com `land` ou `drop` primeiro.
+While there is an accepted task that has not been integrated, `aif open` refuses to open another —
+close the cycle with `land` or `drop` first.
 
 ---
 
-## Se você quiser trazer isso para dentro do próprio ai-flow
+## If you want to bring this into ai-flow itself
 
-Hoje o `ai-flow` não serve como cartório deste loop por um motivo específico:
-`step_review()` chama `artifacts.clear_review()` **antes** de invocar o revisor,
-então ele apaga o `review.json` que a GUI acabou de escrever. O `step_plan()`
-já faz o certo — checa `has_valid_plan()` e reaproveita o plano existente sem
-chamar o planejador.
+Today `ai-flow` does not serve as the registry office for this loop, for a specific reason:
+`step_review()` calls `artifacts.clear_review()` **before** invoking the reviewer, so it erases the
+`review.json` the GUI has just written. `step_plan()` already does the right thing — it checks
+`has_valid_plan()` and reuses the existing plan without calling the planner.
 
-A mudança é simétrica e pequena: um `has_valid_review()` em `ArtifactStore` e
-um curto-circuito no começo do `step_review()`, igual ao do plano. Feito isso,
-`ai-flow resume` passa a fechar a tarefa lendo o que as GUIs produziram, e o
-`aif` vira redundante.
+The change is symmetric and small: a `has_valid_review()` in `ArtifactStore` and a short-circuit at the
+start of `step_review()`, just like the plan's. Once that is done, `ai-flow resume` starts closing the
+task by reading what the GUIs produced, and `aif` becomes redundant.
 
-É, aliás, a primeira tarefa perfeita para rodar neste loop.
+It is, by the way, the first perfect task to run through this loop.
