@@ -1,43 +1,43 @@
 #!/usr/bin/env bash
-# aif -- cartório do loop manual orquestrador <-> worker.
+# aif -- registry office for the manual orchestrator <-> worker loop.
 #
-# Não roda modelo nenhum. Cuida do git, valida os artefatos que os agentes
-# escrevem e diz qual é o próximo passo. Convenções idênticas às do ai-flow:
-# branch ai/<slug>, worktree ../.ai-flow-worktrees/<projeto>/<slug>, artefatos
-# em .ai/.
+# It runs no model. It handles git, validates the artifacts the agents write
+# and tells you the next step. Same conventions as ai-flow: branch
+# ai/<slug>, worktree ../.ai-flow-worktrees/<project>/<slug>, artifacts in
+# .ai/.
 #
-# O orquestrador (quem planeja e revisa) pode ser Claude Code, Codex ou
-# OpenCode. Os três leem o mesmo prompt canônico. O worker (quem implementa)
-# pode ser Reasonix + DeepSeek ou Claude Code + Haiku. As duas escolhas são
-# feitas no open e guardadas só no estado da tarefa.
+# The orchestrator (who plans and reviews) can be Claude Code, Codex or
+# OpenCode. All three read the same canonical prompt. The worker (who
+# implements) can be Reasonix + DeepSeek or Claude Code + Haiku. Both choices
+# are made at open and stored only in the task state.
 #
-#   aif install <projeto>    copia o pacote para um projeto (--force atualiza)
-#   aif open "<descrição>"   pergunta orquestrador e worker, cria branch + worktree
-#   aif cd                   imprime o caminho da worktree (use: cd "$(aif cd)")
-#   aif status               o semáforo: onde estamos e qual o próximo passo
-#   aif verify               valida .ai/review.json sem commitar
-#   aif accept               valida e commita o trabalho aprovado
-#   aif land                 mescla na base, remove a worktree e apaga a branch
-#   aif drop                 remove a worktree e a branch da tarefa
-#   aif version              imprime a versão deste script
+#   aif install <project>    copy the package into a project (--force updates)
+#   aif open "<description>" ask for orchestrator and worker, create branch + worktree
+#   aif cd                   print the worktree path (use: cd "$(aif cd)")
+#   aif status               the traffic light: where we are and the next step
+#   aif verify               validate .ai/review.json without committing
+#   aif accept               validate and commit the approved work
+#   aif land                 merge into the base, remove the worktree, delete the branch
+#   aif drop                 remove the task's worktree and branch
+#   aif version              print this script's version
 #
-# Configuráveis por ambiente:
-#   AIF_BRANCH_PREFIX  (padrão: ai)
-#   AIF_WORKTREE_DIR   (padrão: ../.ai-flow-worktrees)
-#   AIF_COMMIT_PREFIX  (padrão: feat)
-#   AIF_ORCHESTRATOR   (padrão da seleção: claude, codex ou opencode)
-#   AIF_WORKER         (padrão da seleção: reasonix ou claude)
-#   AIF_WORKER_MODEL   (modelo do worker Claude Code; padrão: claude-haiku-5-5)
-#   AIF_WORKER_EFFORT  (esforço do worker Claude Code; padrão: medium)
+# Configurable through the environment:
+#   AIF_BRANCH_PREFIX  (default: ai)
+#   AIF_WORKTREE_DIR   (default: ../.ai-flow-worktrees)
+#   AIF_COMMIT_PREFIX  (default: feat)
+#   AIF_ORCHESTRATOR   (menu default: claude, codex or opencode)
+#   AIF_WORKER         (menu default: reasonix or claude)
+#   AIF_WORKER_MODEL   (Claude Code worker model; default: claude-haiku-5-5)
+#   AIF_WORKER_EFFORT  (Claude Code worker effort; default: medium)
 
 set -euo pipefail
 
-# Versão do pacote inteiro (script + prompts + settings), não só do aif:
-# eles evoluem juntos e um contrato novo costuma exigir validação nova.
-# Semântica: MAJOR quebra o fluxo ou o formato dos artefatos em .ai/,
-# MINOR acrescenta comando ou campo, PATCH corrige comportamento.
-# O histórico legível fica no CHANGELOG.md, ao lado deste arquivo.
-AIF_VERSION="1.5.0"
+# Version of the whole package (script + prompts + settings), not only of aif:
+# they evolve together and a new contract usually requires new validation.
+# Semantics: MAJOR breaks the flow or the format of the artifacts in .ai/,
+# MINOR adds a command or field, PATCH fixes behavior.
+# The readable history lives in CHANGELOG.md, next to this file.
+AIF_VERSION="1.5.1"
 
 BRANCH_PREFIX="${AIF_BRANCH_PREFIX:-ai}"
 WORKTREE_DIR="${AIF_WORKTREE_DIR:-../.ai-flow-worktrees}"
@@ -50,9 +50,10 @@ ylw=$'\033[33m'; cyn=$'\033[36m'; rst=$'\033[0m'
 
 die() { printf '%saif: %s%s\n' "$red" "$*" "$rst" >&2; exit 1; }
 
-# A escolha vive no processo do aif e no current.json da tarefa. Um processo
-# filho não consegue exportar variáveis para o shell pai; guardar no estado dá
-# o efeito desejado sem tocar em .bashrc e ainda funciona em outro terminal.
+# The choice lives in the aif process and in the task's current.json. A child
+# process cannot export variables to the parent shell; keeping it in the state
+# gives the desired effect without touching .bashrc and also works in another
+# terminal.
 set_orchestrator() {
   case "$1" in
     claude)
@@ -76,7 +77,7 @@ set_orchestrator() {
 }
 
 set_orchestrator "${AIF_ORCHESTRATOR:-claude}" \
-  || die "AIF_ORCHESTRATOR inválido: ${AIF_ORCHESTRATOR:-}. Use claude, codex ou opencode."
+  || die "invalid AIF_ORCHESTRATOR: ${AIF_ORCHESTRATOR:-}. Use claude, codex or opencode."
 
 choose_orchestrator() {
   local default_num a
@@ -86,41 +87,41 @@ choose_orchestrator() {
     opencode) default_num=3 ;;
   esac
 
-  printf '\n%sQual orquestrador será usado nesta tarefa?%s\n\n' "$bold" "$rst"
+  printf '\n%sWhich orchestrator will this task use?%s\n\n' "$bold" "$rst"
   printf '  %s1%s  Claude Code\n' "$bold" "$rst"
   printf '  %s2%s  Codex\n' "$bold" "$rst"
   printf '  %s3%s  OpenCode\n\n' "$bold" "$rst"
   while :; do
-    printf 'escolha [%s]: ' "$default_num"
+    printf 'choice [%s]: ' "$default_num"
     if ! IFS= read -r a; then a="$default_num"; fi
     [ -n "$a" ] || a="$default_num"
     case "$a" in
       1|claude|"Claude Code"|"claude code") set_orchestrator claude; break ;;
       2|codex|Codex) set_orchestrator codex; break ;;
       3|opencode|OpenCode) set_orchestrator opencode; break ;;
-      *) printf '%sopção inválida; use 1, 2 ou 3.%s\n' "$red" "$rst" ;;
+      *) printf '%sinvalid option; use 1, 2 or 3.%s\n' "$red" "$rst" ;;
     esac
   done
-  printf '%s✓%s orquestrador desta tarefa: %s\n\n' "$grn" "$rst" "$ORCH_NAME"
+  printf '%s✓%s orchestrator for this task: %s\n\n' "$grn" "$rst" "$ORCH_NAME"
 }
 
-# O worker segue o mesmo desenho do orquestrador (ADR-0007). O Claude Code roda
-# numa sessão própria, com as travas de .claude/aif-worker.json carregadas só
-# nela: no settings.json do projeto, o deny de .ai/review.json bloquearia
-# também o /revisar de um orquestrador Claude Code na mesma worktree. O
-# REASONIX.md, que o Reasonix lê sozinho, chega ao Claude pelo system prompt.
-# O esforço vai pela variável e não por --effort porque, no Claude Code,
-# CLAUDE_CODE_EFFORT_LEVEL exportada no shell vence a flag (ADR-0009). O modelo
-# usa o ID completo: num Claude Code antigo, o alias haiku abre o Haiku 4.5,
-# que ignora o esforço.
+# The worker follows the same design as the orchestrator (ADR-0007). Claude
+# Code runs in its own session, with the guardrails from .claude/aif-worker.json
+# loaded only there: in the project's settings.json, the deny on
+# .ai/review.json would also block /revisar for a Claude Code orchestrator in
+# the same worktree. REASONIX.md, which Reasonix reads on its own, reaches
+# Claude through the system prompt. The effort goes through the variable and
+# not --effort because, in Claude Code, CLAUDE_CODE_EFFORT_LEVEL exported in
+# the shell overrides the flag (ADR-0009). The model uses the full ID: in an
+# old Claude Code, the haiku alias opens Haiku 4.5, which ignores the effort.
 set_worker() {
   case "$1" in
     reasonix)
-      WORKER_NAME="Reasonix"; WORKER_LABEL="Reasonix, em modo Normal"
+      WORKER_NAME="Reasonix"; WORKER_LABEL="Reasonix, in Normal mode"
       WORKER_CMD=""
       ;;
     claude)
-      WORKER_NAME="Claude Code"; WORKER_LABEL="worker Claude Code"
+      WORKER_NAME="Claude Code"; WORKER_LABEL="Claude Code worker"
       WORKER_CMD="CLAUDE_CODE_EFFORT_LEVEL=${AIF_WORKER_EFFORT:-medium} claude --model ${AIF_WORKER_MODEL:-claude-haiku-5-5} --permission-mode acceptEdits --settings .claude/aif-worker.json --append-system-prompt-file REASONIX.md"
       ;;
     *) return 1 ;;
@@ -129,7 +130,7 @@ set_worker() {
 }
 
 set_worker "${AIF_WORKER:-reasonix}" \
-  || die "AIF_WORKER inválido: ${AIF_WORKER:-}. Use reasonix ou claude."
+  || die "invalid AIF_WORKER: ${AIF_WORKER:-}. Use reasonix or claude."
 
 choose_worker() {
   local default_num a
@@ -138,46 +139,48 @@ choose_worker() {
     claude) default_num=2 ;;
   esac
 
-  printf '%sQual worker vai implementar?%s\n\n' "$bold" "$rst"
+  printf '%sWhich worker will implement?%s\n\n' "$bold" "$rst"
   printf '  %s1%s  Reasonix + DeepSeek\n' "$bold" "$rst"
-  printf '  %s2%s  Claude Code + %s %s(esforço %s)%s\n\n' "$bold" "$rst" \
+  printf '  %s2%s  Claude Code + %s %s(effort %s)%s\n\n' "$bold" "$rst" \
     "${AIF_WORKER_MODEL:-claude-haiku-5-5}" "$dim" "${AIF_WORKER_EFFORT:-medium}" "$rst"
   while :; do
-    printf 'escolha [%s]: ' "$default_num"
+    printf 'choice [%s]: ' "$default_num"
     if ! IFS= read -r a; then a="$default_num"; fi
     [ -n "$a" ] || a="$default_num"
     case "$a" in
       1|reasonix|Reasonix) set_worker reasonix; break ;;
       2|claude|"Claude Code"|"claude code") set_worker claude; break ;;
-      *) printf '%sopção inválida; use 1 ou 2.%s\n' "$red" "$rst" ;;
+      *) printf '%sinvalid option; use 1 or 2.%s\n' "$red" "$rst" ;;
     esac
   done
-  printf '%s✓%s worker desta tarefa: %s\n\n' "$grn" "$rst" "$WORKER_NAME"
+  printf '%s✓%s worker for this task: %s\n\n' "$grn" "$rst" "$WORKER_NAME"
 }
 
-# Sempre a worktree principal, mesmo quando chamado de dentro de uma worktree de
-# tarefa: --show-toplevel devolveria a worktree, e o estado (.aif/) mora só no
-# repositório principal. A primeira linha de `worktree list` é sempre a main.
+# Always the main worktree, even when called from inside a task worktree:
+# --show-toplevel would return the task worktree, and the state (.aif/) lives
+# only in the main repository. The first line of `worktree list` is always the
+# main one.
 repo_root() {
-  git rev-parse --git-dir >/dev/null 2>&1 || die "não estou dentro de um repositório git"
+  git rev-parse --git-dir >/dev/null 2>&1 || die "not inside a git repository"
   local line; line="$(git worktree list --porcelain | head -1)"
   printf '%s' "${line#worktree }"
 }
 
-# Remover uma worktree debaixo dos próprios pés deixa o shell num diretório que
-# não existe mais. Melhor recusar.
+# Removing a worktree from under your own feet leaves the shell in a directory
+# that no longer exists. Better to refuse.
 refuse_if_inside() {
   case "$PWD/" in
-    "$1"/*) die "você está dentro da worktree que seria removida.
-    Volte para o repositório primeiro:  cd \"$(repo_root)\"" ;;
+    "$1"/*) die "you are inside the worktree that would be removed.
+    Go back to the repository first:  cd \"$(repo_root)\"" ;;
   esac
 }
 
-# Em python3, e não no pipeline iconv+sed de antes, porque aquele dava slugs
-# diferentes conforme o locale e conforme a implementação do iconv — o do macOS
-# não é o do glibc. Com LC_ALL=C, "Ação" virava "a-o" em vez de "acao", e o
-# nome da branch passava a depender do ambiente de quem rodou. O python3 já é
-# dependência do resto do script e normaliza igual nos dois sistemas.
+# In python3, and not in the old iconv+sed pipeline, because that one produced
+# different slugs depending on the locale and on the iconv implementation —
+# macOS's is not glibc's. With LC_ALL=C, "Ação" became "a-o" instead of "acao",
+# and the branch name depended on the environment of whoever ran it. python3 is
+# already a dependency of the rest of the script and normalizes the same way on
+# both systems.
 make_slug() {
   local s
   s="$(python3 - "$1" "$MAX_SLUG" <<'PY'
@@ -187,7 +190,7 @@ plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
 print(re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")[:limit].rstrip("-"))
 PY
 )"
-  [ -n "$s" ] || die "descrição não gera um slug válido"
+  [ -n "$s" ] || die "the description does not produce a valid slug"
   printf '%s' "$s"
 }
 
@@ -195,29 +198,29 @@ state_file() { printf '%s/.aif/current.json' "$(repo_root)"; }
 
 read_state() {
   local f; f="$(state_file)"
-  [ -f "$f" ] || die "nenhuma tarefa ativa. Comece com: aif open \"<descrição>\""
+  [ -f "$f" ] || die "no active task. Start with: aif open \"<description>\""
   SLUG="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["slug"])' "$f")"
   BRANCH="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["branch"])' "$f")"
   WORKTREE="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["worktree"])' "$f")"
   DESCRIPTION="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["description"])' "$f")"
-  # Estados antigos não têm estes campos; o .get mantém a compatibilidade.
+  # Old states lack these fields; .get keeps them compatible.
   BASE="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("base_branch") or "")' "$f")"
   ACCEPTED="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("accepted") or "")' "$f")"
   local saved_orchestrator
   saved_orchestrator="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("orchestrator") or "")' "$f")"
   if [ -n "$saved_orchestrator" ]; then
     set_orchestrator "$saved_orchestrator" \
-      || die "orquestrador inválido no estado da tarefa: $saved_orchestrator"
+      || die "invalid orchestrator in the task state: $saved_orchestrator"
   fi
-  # Tarefas abertas antes da escolha do worker usavam sempre o Reasonix.
+  # Tasks opened before the worker choice always used Reasonix.
   local saved_worker
   saved_worker="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("worker") or "reasonix")' "$f")"
-  set_worker "$saved_worker" || die "worker inválido no estado da tarefa: $saved_worker"
+  set_worker "$saved_worker" || die "invalid worker in the task state: $saved_worker"
   [ -n "$BASE" ] || BASE="$(base_branch)"
-  [ -d "$WORKTREE" ] || die "a worktree sumiu: $WORKTREE"
+  [ -d "$WORKTREE" ] || die "the worktree is gone: $WORKTREE"
 }
 
-# Marca a tarefa como commitada e à espera de integração.
+# Marks the task as committed and waiting for integration.
 mark_accepted() {
   python3 - "$(state_file)" "$1" <<'PY'
 import json, sys
@@ -229,9 +232,9 @@ with open(f, "w", encoding="utf-8") as out:
 PY
 }
 
-# ---------------------------------------------------------------- validadores
+# ----------------------------------------------------------------- validators
 
-plan_state() {  # ok | missing | invalid:<motivo>
+plan_state() {  # ok | missing | invalid:<reason>
   local plan="$WORKTREE/.ai/current-task.md"
   [ -f "$plan" ] || { echo "missing"; return; }
   python3 - "$plan" <<'PY'
@@ -239,14 +242,14 @@ import re, sys
 text = open(sys.argv[1], encoding="utf-8").read()
 body = re.sub(r"<[^>\n]{0,80}>", "", text).strip()
 if len(body) < 80:
-    print("invalid:conteúdo insuficiente (mínimo 80 caracteres reais)"); sys.exit()
+    print("invalid:not enough content (at least 80 real characters)"); sys.exit()
 missing = [s for s in ("Plan", "Acceptance criteria")
            if not re.search(rf"^#{{1,3}}\s*{re.escape(s)}\b", text, re.I | re.M)]
-print("invalid:faltam as seções " + ", ".join(missing) if missing else "ok")
+print("invalid:missing sections " + ", ".join(missing) if missing else "ok")
 PY
 }
 
-review_state() {  # missing | invalid:<motivo> | approved:<n_low> | changes:<n_bloq>
+review_state() {  # missing | invalid:<reason> | approved:<n_low> | changes:<n_blocking>
   local rev="$WORKTREE/.ai/review.json"
   [ -f "$rev" ] || { echo "missing"; return; }
   python3 - "$rev" <<'PY'
@@ -256,31 +259,31 @@ SEV = BLOCKING | {"LOW"}
 try:
     d = json.load(open(sys.argv[1], encoding="utf-8"))
 except Exception as e:
-    print(f"invalid:JSON inválido ({e})"); sys.exit()
+    print(f"invalid:invalid JSON ({e})"); sys.exit()
 if not isinstance(d, dict):
-    print("invalid:a raiz não é um objeto"); sys.exit()
+    print("invalid:the root is not an object"); sys.exit()
 status = d.get("status")
 if status not in ("approved", "changes_required"):
-    print(f"invalid:status {status!r} (esperado approved ou changes_required)"); sys.exit()
+    print(f"invalid:status {status!r} (expected approved or changes_required)"); sys.exit()
 if not str(d.get("summary", "")).strip():
-    print("invalid:summary vazio"); sys.exit()
+    print("invalid:empty summary"); sys.exit()
 issues = d.get("issues", [])
 if not isinstance(issues, list):
-    print("invalid:issues não é lista"); sys.exit()
+    print("invalid:issues is not a list"); sys.exit()
 for i, it in enumerate(issues):
     if not isinstance(it, dict):
-        print(f"invalid:issue {i} não é objeto"); sys.exit()
-    faltam = [k for k in ("severity", "file", "description", "recommendation")
-              if not str(it.get(k, "")).strip()]
-    if faltam:
-        print(f"invalid:issue {i} sem {', '.join(faltam)}"); sys.exit()
+        print(f"invalid:issue {i} is not an object"); sys.exit()
+    missing = [k for k in ("severity", "file", "description", "recommendation")
+               if not str(it.get(k, "")).strip()]
+    if missing:
+        print(f"invalid:issue {i} is missing {', '.join(missing)}"); sys.exit()
     if it["severity"] not in SEV:
-        print(f"invalid:issue {i} com severity {it['severity']!r}"); sys.exit()
-bloq = [it for it in issues if it["severity"] in BLOCKING]
-low = len(issues) - len(bloq)
-if bloq:
-    # aprovado com bloqueante é contradição: vale o mais seguro.
-    print(f"changes:{len(bloq)}")
+        print(f"invalid:issue {i} has severity {it['severity']!r}"); sys.exit()
+blocking = [it for it in issues if it["severity"] in BLOCKING]
+low = len(issues) - len(blocking)
+if blocking:
+    # approved with a blocking issue is a contradiction: the safer reading wins.
+    print(f"changes:{len(blocking)}")
 else:
     print(f"approved:{low}" if status == "approved" else "changes:0")
 PY
@@ -305,26 +308,26 @@ base_branch() {
   printf '%s' "$b"
 }
 
-# -------------------------------------------------------------------- comandos
+# ------------------------------------------------------------------- commands
 
 cmd_install() {
   local src="" dest="" force=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --from)  src="${2:-}"; [ -n "$src" ] || die "--from exige um caminho"; shift 2 ;;
+      --from)  src="${2:-}"; [ -n "$src" ] || die "--from requires a path"; shift 2 ;;
       --force) force=1; shift ;;
-      -*)      die "opção desconhecida: $1" ;;
-      *)       [ -z "$dest" ] || die "só um projeto por vez"; dest="$1"; shift ;;
+      -*)      die "unknown option: $1" ;;
+      *)       [ -z "$dest" ] || die "only one project at a time"; dest="$1"; shift ;;
     esac
   done
-  [ -n "$dest" ] || die "uso: aif install <caminho/do/projeto> [--from <raiz do pacote>] [--force]"
-  [ -d "$dest" ] || die "o destino não existe: $dest"
+  [ -n "$dest" ] || die "usage: aif install <path/to/project> [--from <package root>] [--force]"
+  [ -d "$dest" ] || die "the destination does not exist: $dest"
   dest="$(cd "$dest" && pwd)"
 
-  # Sem --from, o pacote é o diretório atual. O aif instalado vive em
-  # ~/.local/bin, longe dos arquivos, então $0 não serve de pista.
+  # Without --from, the package is the current directory. The installed aif
+  # lives in ~/.local/bin, far from the files, so $0 is no clue.
   src="${src:-$PWD}"
-  [ -d "$src" ] || die "a origem não existe: $src"
+  [ -d "$src" ] || die "the source does not exist: $src"
   src="$(cd "$src" && pwd)"
   local f
   for f in .claude/commands/planejar.md .claude/commands/revisar.md \
@@ -335,71 +338,72 @@ cmd_install() {
            .codex/config.toml .codex/hooks.json .codex/hooks/aif-notify.sh \
            .opencode/agents/planejador.md .opencode/agents/revisor.md \
            .opencode/commands/planejar.md .opencode/commands/revisar.md; do
-    [ -f "$src/$f" ] || die "$src não parece a raiz do pacote (falta $f). Use --from."
+    [ -f "$src/$f" ] || die "$src does not look like the package root ($f is missing). Use --from."
   done
   [ -x "$src/.codex/hooks/aif-notify.sh" ] \
-    || die "$src não parece a raiz do pacote (.codex/hooks/aif-notify.sh não é executável)."
-  [ "$src" != "$dest" ] || die "origem e destino são o mesmo diretório"
+    || die "$src does not look like the package root (.codex/hooks/aif-notify.sh is not executable)."
+  [ "$src" != "$dest" ] || die "source and destination are the same directory"
 
   git -C "$dest" rev-parse --show-toplevel >/dev/null 2>&1 \
-    || printf '%s! o destino não é um repositório git — o loop precisa de um%s\n\n' "$ylw" "$rst"
+    || printf '%s! the destination is not a git repository — the loop needs one%s\n\n' "$ylw" "$rst"
 
-  printf '\n%sinstalando em%s %s %s(aif %s)%s\n\n' \
+  printf '\n%sinstalling into%s %s %s(aif %s)%s\n\n' \
     "$bold" "$rst" "$dest" "$dim" "$AIF_VERSION" "$rst"
   mkdir -p "$dest/.claude/commands" "$dest/.ai" \
            "$dest/.opencode/commands" "$dest/.opencode/agents" \
            "$dest/.agents/skills/planejar" "$dest/.agents/skills/revisar" \
            "$dest/.codex/hooks"
 
-  # Sem --force, quem já existe no destino ganha: um settings.json do projeto
-  # vale mais que o do pacote, e o mesmo vale para um REASONIX.md que você já
-  # ajustou. Com --force, atualiza mesmo assim, mas guarda o antigo em .bak —
-  # inclusive o comando de testes que você tinha customizado na última seção
-  # do REASONIX.md, que precisa ser reaplicado depois.
+  # Without --force, what already exists in the destination wins: a project's
+  # settings.json is worth more than the package's, and the same goes for a
+  # REASONIX.md you have already adjusted. With --force, it updates anyway,
+  # but keeps the old one in .bak — including the test command you customized
+  # in the last section of REASONIX.md, which must be reapplied afterward.
   local kept=0 updated=0
   copy_keep() {
     if [ -e "$dest/$2" ]; then
       if diff -q "$src/$1" "$dest/$2" >/dev/null 2>&1; then
-        printf '  %s✓%s %-32s já atualizado\n' "$grn" "$rst" "$2"
+        printf '  %s✓%s %-32s up to date\n' "$grn" "$rst" "$2"
       elif [ "$force" = "1" ]; then
         cp "$dest/$2" "$dest/$2.bak"
         cp "$src/$1" "$dest/$2"
-        printf '  %s↻%s %-32s atualizado %s(backup em %s.bak)%s\n' \
+        printf '  %s↻%s %-32s updated %s(backup in %s.bak)%s\n' \
           "$grn" "$rst" "$2" "$dim" "$2" "$rst"
         updated=$((updated + 1))
       else
-        printf '  %s—%s %-32s já existe, mantido\n' "$ylw" "$rst" "$2"
+        printf '  %s—%s %-32s already exists, kept\n' "$ylw" "$rst" "$2"
         kept=$((kept + 1))
       fi
     else
       cp "$src/$1" "$dest/$2"
-      printf '  %s✓%s %-32s copiado\n' "$grn" "$rst" "$2"
+      printf '  %s✓%s %-32s copied\n' "$grn" "$rst" "$2"
     fi
   }
-  # O prompt de cada papel é um arquivo só, em .claude/commands/, e o OpenCode
-  # o alcança por symlink relativo. Os dois leem diretórios diferentes e nenhum
-  # lê o do outro, mas o frontmatter carrega os campos dos dois — cada um ignora
-  # o que não conhece —, então duplicar o corpo só criaria divergência.
-  # Se o link não puder ser criado (sistema de arquivos sem symlink), cai para
-  # cópia: dois arquivos que funcionam valem mais que um link quebrado.
+  # Each role's prompt is a single file, in .claude/commands/, and OpenCode
+  # reaches it through a relative symlink. The two read different directories
+  # and neither reads the other's, but the frontmatter carries both tools'
+  # fields — each ignores what it does not know — so duplicating the body would
+  # only create divergence.
+  # If the link cannot be created (filesystem without symlinks), it falls back
+  # to copying: two working files are worth more than a broken link.
   link_keep() {
-    # Link pendurado: alguém apagou o .claude/. Não recrio nem sobrescrevo —
-    # um 'cp' aqui escreveria *através* do link e ressuscitaria o arquivo que
-    # a pessoa acabou de apagar. Só aviso.
+    # Dangling link: someone deleted .claude/. I neither recreate nor overwrite
+    # it — a 'cp' here would write *through* the link and resurrect the file
+    # the person just deleted. I only warn.
     if [ -L "$dest/$2" ] && [ ! -e "$dest/$2" ]; then
-      printf '  %s!%s %-32s symlink quebrado (alvo %s sumiu)\n' \
+      printf '  %s!%s %-32s broken symlink (target %s is gone)\n' \
         "$ylw" "$rst" "$2" "$1"
       kept=$((kept + 1))
     elif [ -L "$dest/$2" ] && [ "$(readlink "$dest/$2")" = "$1" ]; then
-      printf '  %s✓%s %-32s já atualizado\n' "$grn" "$rst" "$2"
+      printf '  %s✓%s %-32s up to date\n' "$grn" "$rst" "$2"
     elif [ -e "$dest/$2" ]; then
-      printf '  %s—%s %-32s já existe, mantido\n' "$ylw" "$rst" "$2"
+      printf '  %s—%s %-32s already exists, kept\n' "$ylw" "$rst" "$2"
       kept=$((kept + 1))
     elif ln -s "$1" "$dest/$2" 2>/dev/null; then
       printf '  %s✓%s %-32s %s→ %s%s\n' "$grn" "$rst" "$2" "$dim" "$1" "$rst"
     else
       cp "$src/$3" "$dest/$2"
-      printf '  %s✓%s %-32s copiado %s(symlink indisponível)%s\n' \
+      printf '  %s✓%s %-32s copied %s(symlink unavailable)%s\n' \
         "$grn" "$rst" "$2" "$dim" "$rst"
     fi
   }
@@ -426,75 +430,75 @@ cmd_install() {
   printf '\n'
 
   if [ "$updated" -gt 0 ]; then
-    printf '%s%s arquivo(s) atualizados; versão anterior guardada como *.bak.%s\n\n' \
+    printf '%s%s file(s) updated; previous version kept as *.bak.%s\n\n' \
       "$dim" "$updated" "$rst"
   fi
   if [ "$kept" -gt 0 ]; then
-    printf '%s%s arquivo(s) já existiam e ficaram como estavam.%s\n' \
+    printf '%s%s file(s) already existed and were left as they were.%s\n' \
       "$dim" "$kept" "$rst"
-    printf '%sCompare com o pacote se quiser as versões novas:%s\n' "$dim" "$rst"
+    printf '%sCompare with the package if you want the new versions:%s\n' "$dim" "$rst"
     printf '%s  diff -ru "%s" "%s" | less%s\n\n' "$dim" "$src" "$dest" "$rst"
-    printf '%sOu rode de novo com %s--force%s%s para atualizar sem perguntar.%s\n\n' \
+    printf '%sOr run again with %s--force%s%s to update without asking.%s\n\n' \
       "$dim" "$bold" "$rst" "$dim" "$rst"
   fi
 
   warn_ignored_package
-  printf '\n%sFalta você:%s\n\n' "$bold" "$rst"
-  printf '  1. ajustar o comando de testes na última seção de %sREASONIX.md%s\n' "$bold" "$rst"
-  printf '     (roda da raiz, termina sozinho, código de saída confiável)\n'
-  printf '  2. commitar — a worktree só enxerga o que está commitado:\n\n'
+  printf '\n%sStill up to you:%s\n\n' "$bold" "$rst"
+  printf '  1. adjust the test command in the last section of %sREASONIX.md%s\n' "$bold" "$rst"
+  printf '     (runs from the root, finishes on its own, reliable exit code)\n'
+  printf '  2. commit — the worktree only sees what is committed:\n\n'
   printf '     cd "%s"\n' "$dest"
   printf '     git add REASONIX.md .ai .claude .agents .codex .opencode; git status --short\n\n'
   if [ "$updated" -gt 0 ]; then
-    printf '     %sos *.bak do --force não são do projeto; tire-os do stage antes do commit:%s\n' \
+    printf '     %sthe *.bak files from --force do not belong to the project; unstage them before committing:%s\n' \
       "$dim" "$rst"
     printf "     git reset -q -- '*.bak'\n\n"
   fi
-  printf '  3. na barra do Reasonix: no %s+%s, não selecione Goal nem Plan (fica Normal);\n' \
+  printf '  3. in the Reasonix bar: under %s+%s, select neither Goal nor Plan (stays Normal);\n' \
     "$bold" "$rst"
-  printf '     na permissão, use %sWorkspace access%s (não Full access).\n\n' \
+  printf '     for permission, use %sWorkspace access%s (not Full access).\n\n' \
     "$bold" "$rst"
-  printf '     %sGoal não tem limite de rodadas e já prendeu o worker em loop; Plan%s\n' \
+  printf '     %sGoal has no round limit and has already trapped the worker in a loop; Plan%s\n' \
     "$dim" "$rst"
-  printf '     %sreplaneja o que o orquestrador já planejou. Full access desliga a%s\n' \
+  printf '     %sreplans what the orchestrator already planned. Full access turns off%s\n' \
     "$dim" "$rst"
-  printf '     %saprovação de ferramenta: sobra só o deny do reasonix.toml.%s\n\n' \
+  printf '     %stool approval: only the deny in reasonix.toml is left.%s\n\n' \
     "$dim" "$rst"
   if global_reasonix_deny && ! reasonix_sums_deny; then
-    printf '  %s!  sua config global do Reasonix tem regras deny. Antes da v1.39.5, o%s\n' \
+    printf '  %s!  your global Reasonix config has deny rules. Before v1.39.5, the%s\n' \
       "$ylw" "$rst"
-    printf '  %s   deny do reasonix.toml as substitui neste projeto: copie-as para lá ou%s\n' \
+    printf '  %s   deny in reasonix.toml replaces them in this project: copy them there or%s\n' \
       "$ylw" "$rst"
-    printf '  %s   atualize o Reasonix, que a partir dessa versão soma as duas listas.%s\n\n' \
+    printf '  %s   update Reasonix, which adds the two lists together from that version on.%s\n\n' \
       "$ylw" "$rst"
   fi
-  printf '  %sAs pastas de cada orquestrador são inertes para os outros dois.%s\n' \
+  printf '  %sEach orchestrator'"'"'s folders are inert for the other two.%s\n' \
     "$dim" "$rst"
-  printf '  %sO aif open perguntará qual deles usar em cada nova tarefa, e também o%s\n' \
+  printf '  %saif open will ask which one to use for each new task, and also the%s\n' \
     "$dim" "$rst"
-  printf '  %sworker: Reasonix ou Claude Code. Para o Claude Code, ele imprime o comando%s\n' \
+  printf '  %sworker: Reasonix or Claude Code. For Claude Code, it prints the command%s\n' \
     "$dim" "$rst"
-  printf '  %sque carrega as travas de .claude/aif-worker.json.%s\n\n' "$dim" "$rst"
+  printf '  %sthat loads the guardrails from .claude/aif-worker.json.%s\n\n' "$dim" "$rst"
 }
 
-# O reasonix.toml é estado local, como o .reasonix/: até a v1.39.4, o Reasonix
-# grava nele cada "Always allow", com caminho absoluto, e o cria se não existir
-# (a partir da v1.39.5, grava em ~/.reasonix/project-grants.json). Por isso fica
-# fora do git, e o 'open' o copia para dentro de cada worktree. A mescla é por
-# chave, não por seção, porque o arquivo típico que já existe foi o próprio
-# Reasonix que escreveu, com um [permissions] só de allow: acrescentamos o deny
-# e o disable_implicit_invocation que faltam e não tocamos no resto. Uma chave
-# que já existe fica, salvo --force, que troca só o valor dela e guarda o
-# arquivo anterior em .bak.
+# reasonix.toml is local state, like .reasonix/: up to v1.39.4, Reasonix writes
+# each "Always allow" into it, with an absolute path, and creates it if it does
+# not exist (from v1.39.5 on, it writes to ~/.reasonix/project-grants.json).
+# That is why it stays outside git, and 'open' copies it into each worktree.
+# The merge is per key, not per section, because the typical existing file was
+# written by Reasonix itself, with a [permissions] holding only allow: we add
+# the missing deny and disable_implicit_invocation and leave the rest alone. A
+# key that already exists stays, except with --force, which replaces only its
+# value and keeps the previous file in .bak.
 install_reasonix_config() {
   local pkg="$src/reasonix.toml"
   local tgt="$dest/reasonix.toml"
   local label="reasonix.toml" result
   if [ ! -e "$tgt" ]; then
     cp "$pkg" "$tgt"
-    printf '  %s✓%s %-32s copiado\n' "$grn" "$rst" "$label"
+    printf '  %s✓%s %-32s copied\n' "$grn" "$rst" "$label"
   elif diff -q "$pkg" "$tgt" >/dev/null 2>&1; then
-    printf '  %s✓%s %-32s já atualizado\n' "$grn" "$rst" "$label"
+    printf '  %s✓%s %-32s up to date\n' "$grn" "$rst" "$label"
   else
     [ "$force" = "1" ] && cp "$tgt" "$tgt.bak"
     result="$(python3 - "$pkg" "$tgt" "$force" <<'PY'
@@ -504,7 +508,7 @@ pkg = open(pkg_path, encoding="utf-8").read().splitlines()
 lines = open(tgt_path, encoding="utf-8").read().splitlines()
 
 def value_end(block, i):
-    """Índice da última linha do valor que começa em block[i] (arrays multilinha)."""
+    """Index of the last line of the value that starts at block[i] (multiline arrays)."""
     depth, quote = 0, None
     j = i
     while j < len(block):
@@ -559,14 +563,14 @@ for section, key in (("permissions", "deny"), ("skills", "disable_implicit_invoc
     lo, hi = section_range(lines, section)
     if lo is None:
         if key == "deny":
-            value = ["# aif: trava do worker. Substitui o deny global neste projeto."] + value
+            value = ["# aif: worker guardrail. Replaces the global deny in this project."] + value
         lines += ["", "[" + section + "]"] + value
         report.append(key + ":added")
         continue
     i = key_at(lines, lo, hi, key)
     if i is None:
         if key == "deny":
-            value = ["# aif: trava do worker. Substitui o deny global neste projeto."] + value
+            value = ["# aif: worker guardrail. Replaces the global deny in this project."] + value
         lines[lo + 1:lo + 1] = value
         report.append(key + ":added")
     elif force:
@@ -588,38 +592,39 @@ PY
       esac
     done
     if [ -n "$added" ]; then
-      printf '  %s✓%s %-32s mesclado:%s\n' "$grn" "$rst" "$label" "$added"
+      printf '  %s✓%s %-32s merged:%s\n' "$grn" "$rst" "$label" "$added"
     fi
     if [ -n "$replaced" ]; then
-      printf '  %s↻%s %-32s atualizado:%s %s(backup em %s.bak)%s\n' \
+      printf '  %s↻%s %-32s updated:%s %s(backup in %s.bak)%s\n' \
         "$grn" "$rst" "$label" "$replaced" "$dim" "$label" "$rst"
       updated=$((updated + 1))
     elif [ "$force" = "1" ]; then
       rm -f "$tgt.bak"
     fi
     if [ -n "$same" ]; then
-      printf '  %s—%s %-32s já define%s, mantido\n' "$ylw" "$rst" "$label" "$same"
-      printf '     %scompare com o pacote; --force troca só esses valores%s\n' "$dim" "$rst"
+      printf '  %s—%s %-32s already defines%s, kept\n' "$ylw" "$rst" "$label" "$same"
+      printf '     %scompare with the package; --force replaces only those values%s\n' "$dim" "$rst"
       kept=$((kept + 1))
     fi
   fi
-  # Estado local não entra no histórico: fica no .gitignore, e um arquivo que
-  # alguém já commitou precisa sair do índice.
+  # Local state does not go into the history: it goes in .gitignore, and a file
+  # someone has already committed has to leave the index.
   if git -C "$dest" rev-parse --show-toplevel >/dev/null 2>&1; then
     grep -qsxF 'reasonix.toml' "$dest/.gitignore" \
       || { echo 'reasonix.toml' >> "$dest/.gitignore"
-           printf '  %s✓%s .gitignore: reasonix.toml ignorado\n' "$grn" "$rst"; }
+           printf '  %s✓%s .gitignore: reasonix.toml ignored\n' "$grn" "$rst"; }
     if git -C "$dest" ls-files --error-unmatch reasonix.toml >/dev/null 2>&1; then
-      printf '  %s!%s reasonix.toml está commitado; o Reasonix pode gravar nele. Tire do índice:\n' \
+      printf '  %s!%s reasonix.toml is committed; Reasonix may write to it. Remove it from the index:\n' \
         "$ylw" "$rst"
       printf '     %sgit -C "%s" rm --cached reasonix.toml%s\n' "$dim" "$dest" "$rst"
     fi
   fi
 }
 
-# Um .gitignore do projeto que cubra um arquivo do pacote faz o 'git add' do
-# checklist falhar, e a worktree nasce sem o arquivo novo. Checa o padrão, não
-# o índice (--no-index), porque arquivo já rastreado não aparece como ignorado.
+# A project .gitignore that covers a package file makes the checklist's
+# 'git add' fail, and the worktree is born without the new file. It checks the
+# pattern, not the index (--no-index), because an already tracked file does
+# not show up as ignored.
 warn_ignored_package() {
   git -C "$dest" rev-parse --show-toplevel >/dev/null 2>&1 || return 0
   local p hits=""
@@ -632,18 +637,18 @@ warn_ignored_package() {
     git -C "$dest" check-ignore -q --no-index -- "$p" && hits="$hits $p"
   done
   [ -n "$hits" ] || return 0
-  printf '\n  %s!%s o .gitignore do projeto cobre arquivos do pacote:\n' "$ylw" "$rst"
+  printf '\n  %s!%s the project'"'"'s .gitignore covers package files:\n' "$ylw" "$rst"
   for p in $hits; do
     printf '     %s  %s\n' "$p" "$(git -C "$dest" check-ignore -v --no-index -- "$p" | cut -f1)"
   done
-  printf '     %so git add abaixo reclama deles, e arquivo novo ali não chega à worktree.%s\n' \
+  printf '     %sthe git add below complains about them, and a new file there never reaches the worktree.%s\n' \
     "$dim" "$rst"
 }
 
-# Verdadeiro se o Reasonix no PATH é v1.39.5 ou mais novo. A partir dessa
-# versão, o deny do reasonix.toml do projeto se soma ao da config global; antes,
-# o substituía. Sem CLI no PATH (só o app desktop) a resposta é "não sei", e o
-# install avisa do mesmo jeito.
+# True if the Reasonix on the PATH is v1.39.5 or newer. From that version on,
+# the deny in the project's reasonix.toml is added to the global config's;
+# before, it replaced it. Without a CLI on the PATH (only the desktop app) the
+# answer is "don't know", and install warns all the same.
 reasonix_sums_deny() {
   command -v reasonix >/dev/null 2>&1 || return 1
   reasonix --version 2>/dev/null | awk '
@@ -655,8 +660,8 @@ reasonix_sums_deny() {
     }'
 }
 
-# Verdadeiro se a config global do Reasonix define uma lista deny não vazia
-# em [permissions]. Heurística de linha: basta para decidir se vale avisar.
+# True if the global Reasonix config defines a non-empty deny list in
+# [permissions]. A line heuristic: enough to decide whether to warn.
 global_reasonix_deny() {
   local cfg="${REASONIX_HOME:-$HOME/.reasonix}/config.toml"
   [ -f "$cfg" ] || return 1
@@ -667,19 +672,20 @@ global_reasonix_deny() {
   ' "$cfg"
 }
 
-# O perfil tem nome próprio e não vira padrão do projeto: o comando sugerido
-# pelo open o ativa só na sessão de Codex daquela tarefa. Se já houver um
-# config.toml, acrescentamos apenas o perfil; configuração do projeto é
-# preservada. Um perfil homônimo existente sempre ganha.
+# The profile has its own name and does not become the project default: the
+# command suggested by open activates it only in that task's Codex session. If
+# there is already a config.toml, we add only the profile; the project's
+# configuration is preserved. An existing profile with the same name always
+# wins.
 install_codex_config() {
   local pkg="$src/.codex/config.toml"
   local tgt="$dest/.codex/config.toml"
   local label=".codex/config.toml"
   if [ ! -e "$tgt" ]; then
     cp "$pkg" "$tgt"
-    printf '  %s✓%s %-32s copiado\n' "$grn" "$rst" "$label"
+    printf '  %s✓%s %-32s copied\n' "$grn" "$rst" "$label"
   elif diff -q "$pkg" "$tgt" >/dev/null 2>&1; then
-    printf '  %s✓%s %-32s já atualizado\n' "$grn" "$rst" "$label"
+    printf '  %s✓%s %-32s up to date\n' "$grn" "$rst" "$label"
   elif grep -Eq '^[[:space:]]*\[permissions\.aif-orchestrator(\]|[.])' "$tgt"; then
     if [ "$force" = "1" ]; then
       cp "$tgt" "$tgt.bak"
@@ -707,30 +713,30 @@ with open(dst_path, "w", encoding="utf-8") as out:
         out.write(body + "\n\n")
     out.write(profile + "\n")
 PY
-      printf '  %s↻%s %-32s perfil atualizado %s(backup em %s.bak)%s\n' \
+      printf '  %s↻%s %-32s profile updated %s(backup in %s.bak)%s\n' \
         "$grn" "$rst" "$label" "$dim" "$label" "$rst"
       updated=$((updated + 1))
     else
-      printf '  %s—%s %-32s perfil aif-orchestrator já existe, mantido\n' \
+      printf '  %s—%s %-32s aif-orchestrator profile already exists, kept\n' \
         "$ylw" "$rst" "$label"
       kept=$((kept + 1))
     fi
   else
     printf '\n' >> "$tgt"
     sed -n '/^\[permissions\.aif-orchestrator\]/,$p' "$pkg" >> "$tgt"
-    printf '  %s✓%s %-32s perfil aif-orchestrator mesclado\n' "$grn" "$rst" "$label"
+    printf '  %s✓%s %-32s aif-orchestrator profile merged\n' "$grn" "$rst" "$label"
   fi
 }
 
-# Hooks do Codex são JSON de projeto como os do Claude, mas vivem em arquivo
-# próprio. A mesclagem é aditiva e idempotente para não apagar hooks existentes.
+# Codex hooks are project JSON like Claude's, but they live in their own file.
+# The merge is additive and idempotent so it does not erase existing hooks.
 install_codex_hooks() {
   local pkg="$src/.codex/hooks.json"
   local tgt="$dest/.codex/hooks.json"
   local label=".codex/hooks.json" result
   if [ ! -e "$tgt" ]; then
     cp "$pkg" "$tgt"
-    printf '  %s✓%s %-32s copiado\n' "$grn" "$rst" "$label"
+    printf '  %s✓%s %-32s copied\n' "$grn" "$rst" "$label"
     return
   fi
   result="$(python3 - "$pkg" "$tgt" <<'PY'
@@ -740,10 +746,10 @@ try:
     src = json.load(open(src_path, encoding="utf-8"))
     dst = json.load(open(dst_path, encoding="utf-8"))
 except Exception as exc:
-    print(f"ERRO:JSON inválido ({exc})")
+    print(f"ERROR:invalid JSON ({exc})")
     raise SystemExit
 if not isinstance(dst, dict):
-    print("ERRO:a raiz existente não é um objeto")
+    print("ERROR:the existing root is not an object")
     raise SystemExit
 
 def key(value):
@@ -752,11 +758,12 @@ def key(value):
 added = []
 dst_hooks = dst.setdefault("hooks", {})
 if not isinstance(dst_hooks, dict):
-    print("ERRO:a chave hooks existente não é um objeto")
+    print("ERROR:the existing hooks key is not an object")
     raise SystemExit
 
-# Remove a notificação inline criada por versões experimentais/migrações. O
-# comando estável agora aponta para um script atualizável sem duplicar hooks.
+# Removes the inline notification created by experimental versions/migrations.
+# The stable command now points to a script that can be updated without
+# duplicating hooks. These are the exact old commands, in Portuguese.
 legacy_fragments = (
     'notify-send -u normal "Claude Code" "Terminou — confira o handoff"',
     'notify-send -u normal "Codex" "Terminou — confira o handoff"',
@@ -777,7 +784,7 @@ for event, blocks in list(dst_hooks.items()):
 for event, blocks in src.get("hooks", {}).items():
     current = dst_hooks.setdefault(event, [])
     if not isinstance(current, list):
-        print(f"ERRO:hooks.{event} existente não é uma lista")
+        print(f"ERROR:existing hooks.{event} is not a list")
         raise SystemExit
     seen = {key(item) for item in current}
     for block in blocks:
@@ -788,40 +795,59 @@ for event, blocks in src.get("hooks", {}).items():
 with open(dst_path, "w", encoding="utf-8") as out:
     json.dump(dst, out, ensure_ascii=False, indent=2)
     out.write("\n")
-print("OK:" + (", ".join(sorted(set(added))) if added else "já presente"))
+print("OK:" + (", ".join(sorted(set(added))) if added else "already present"))
 PY
 )"
   case "$result" in
-    OK:já\ presente) printf '  %s✓%s %-32s já atualizado\n' "$grn" "$rst" "$label" ;;
-    OK:*) printf '  %s✓%s %-32s hooks %s mesclados\n' "$grn" "$rst" "$label" "${result#OK:}" ;;
-    *) printf '  %s!%s %-32s não alterado: %s\n' "$ylw" "$rst" "$label" "${result#ERRO:}"; kept=$((kept + 1)) ;;
+    OK:already\ present) printf '  %s✓%s %-32s up to date\n' "$grn" "$rst" "$label" ;;
+    OK:*) printf '  %s✓%s %-32s hooks %s merged\n' "$grn" "$rst" "$label" "${result#OK:}" ;;
+    *) printf '  %s!%s %-32s not changed: %s\n' "$ylw" "$rst" "$label" "${result#ERROR:}"; kept=$((kept + 1)) ;;
   esac
 }
 
-# Onde a statusline e os hooks do pacote já estão, se é que estão. O Claude Code
-# soma o settings.json com o settings.local.json, então os dois contam como um
-# só: instalar de novo no outro arquivo não sobrescreve nada — duplica, e o
-# hook dispara duas vezes. Por isso a checagem é sobre conteúdo, não sobre
-# arquivo existir.
+# The notification hooks of package versions up to 1.5.0 had the same commands
+# with Portuguese text. Mapping the current text back gives the exact old block,
+# so an install can recognize it instead of adding a duplicate next to it.
+# Shared by settings_scan and merge_settings, which import it as a string.
+SETTINGS_LEGACY_PY='
+LEGACY_TEXT = (
+    ("Finished — check the handoff", "Terminou — confira o handoff"),
+    ("Needs your attention", "Precisa de você"),
+)
+
+def legacy(block):
+    text = json.dumps(block, sort_keys=True, ensure_ascii=False)
+    for new, old in LEGACY_TEXT:
+        text = text.replace(new, old)
+    return text
+'
+
+# Where the package's statusline and hooks already are, if anywhere. Claude
+# Code merges settings.json with settings.local.json, so both count as one:
+# installing again into the other file does not overwrite anything — it
+# duplicates, and the hook fires twice. That is why the check is about content,
+# not about whether a file exists. A hook from an older package version, with
+# the Portuguese text, counts as installed and is reported as legacy.
 settings_scan() {
-  python3 - "$@" <<'PY'
+  python3 - "$SETTINGS_LEGACY_PY" "$@" <<'PY'
 import json, os, sys
-pkg = json.load(open(sys.argv[1], encoding="utf-8"))
+exec(sys.argv[1])
+pkg = json.load(open(sys.argv[2], encoding="utf-8"))
 
 loaded = []
-for p in sys.argv[2:]:
+for p in sys.argv[3:]:
     if not os.path.exists(p):
         continue
     try:
         d = json.load(open(p, encoding="utf-8"))
     except Exception:
-        continue                      # inválido: o merge vai reclamar depois
+        continue                      # invalid: the merge will complain later
     if isinstance(d, dict):
         loaded.append((os.path.basename(p), d))
 
 def key(o): return json.dumps(o, sort_keys=True, ensure_ascii=False)
 
-found, missing = [], []
+found, missing, old = [], [], []
 if "statusLine" in pkg:
     hits = [n for n, d in loaded if "statusLine" in d]
     found += hits or []
@@ -831,22 +857,67 @@ for event, blocks in pkg.get("hooks", {}).items():
         hits = [n for n, d in loaded
                 if any(key(c) == key(b)
                        for c in (d.get("hooks") or {}).get(event, []))]
-        found += hits or []
-        if not hits: missing.append(f"hook {event}")
+        legacy_hits = [n for n, d in loaded
+                       if any(key(c) == legacy(b)
+                              for c in (d.get("hooks") or {}).get(event, []))]
+        found += hits + legacy_hits
+        old += legacy_hits
+        if not hits and not legacy_hits: missing.append(f"hook {event}")
 
-onde = ", ".join(sorted(set(found)))
+where = ", ".join(sorted(set(found)))
 if not missing:
-    print("installed:" + onde)
+    print(("legacy:" if old else "installed:") + where)
 elif found:
-    print("partial:falta " + ", ".join(sorted(set(missing))) + "; o resto já está em " + onde)
+    print("partial:missing " + ", ".join(sorted(set(missing))) + "; the rest is already in " + where)
 else:
     print("absent:")
 PY
 }
 
-# O settings.json é o único arquivo que costuma disputar espaço com algo que já
-# existe, e sobrescrevê-lo apaga as permissões do projeto em silêncio. Então
-# ele não entra na cópia cega: ou não há conflito, ou você decide.
+# Replaces, in place, the package hooks of older versions (Portuguese text)
+# with the current ones. Only exact old package blocks are touched; anything
+# the project wrote itself stays as it is.
+upgrade_legacy_hooks() {
+  python3 - "$SETTINGS_LEGACY_PY" "$@" <<'PY'
+import json, os, sys
+exec(sys.argv[1])
+pkg = json.load(open(sys.argv[2], encoding="utf-8"))
+
+def key(o): return json.dumps(o, sort_keys=True, ensure_ascii=False)
+
+changed = []
+for path in sys.argv[3:]:
+    if not os.path.exists(path):
+        continue
+    try:
+        d = json.load(open(path, encoding="utf-8"))
+    except Exception:
+        continue
+    hooks = d.get("hooks") if isinstance(d, dict) else None
+    if not isinstance(hooks, dict):
+        continue
+    touched = False
+    for event, blocks in pkg.get("hooks", {}).items():
+        current = hooks.get(event)
+        if not isinstance(current, list):
+            continue
+        for b in blocks:
+            for i, c in enumerate(current):
+                if key(c) == legacy(b):
+                    current[i] = b
+                    touched = True
+    if touched:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=2); f.write("\n")
+        changed.append(os.path.basename(path))
+print(", ".join(changed))
+PY
+}
+
+# settings.json is the only file that often competes with something that
+# already exists, and overwriting it silently erases the project's permissions.
+# So it is not part of the blind copy: either there is no conflict, or you
+# decide.
 install_settings() {
   local pkg="$src/.claude/settings.json"
   local tgt="$dest/.claude/settings.json"
@@ -855,67 +926,83 @@ install_settings() {
 
   local scan; scan="$(settings_scan "$pkg" "$tgt" "$loc")"
   if [ "${scan%%:*}" = "installed" ]; then
-    printf '  %s✓%s %-32s já instalado em %s\n' "$grn" "$rst" "$label" "${scan#installed:}"
+    printf '  %s✓%s %-32s already installed in %s\n' "$grn" "$rst" "$label" "${scan#installed:}"
+    return
+  fi
+  if [ "${scan%%:*}" = "legacy" ]; then
+    if [ "$force" = "1" ]; then
+      local upgraded; upgraded="$(upgrade_legacy_hooks "$pkg" "$tgt" "$loc")"
+      printf '  %s↻%s %-32s notifications updated to English in %s\n' \
+        "$grn" "$rst" "$label" "$upgraded"
+      updated=$((updated + 1))
+    else
+      printf '  %s—%s %-32s already installed in %s, with the old notification text\n' \
+        "$ylw" "$rst" "$label" "${scan#legacy:}"
+      printf '     %s--force replaces only those hooks%s\n' "$dim" "$rst"
+      kept=$((kept + 1))
+    fi
     return
   fi
 
   if [ ! -e "$tgt" ]; then
     cp "$pkg" "$tgt"
-    printf '  %s✓%s %-32s copiado\n' "$grn" "$rst" "$label"
+    printf '  %s✓%s %-32s copied\n' "$grn" "$rst" "$label"
     return
   fi
 
-  printf '  %s!%s %-32s já existe\n\n' "$ylw" "$rst" "$label"
-  printf '    O projeto tem um settings.json próprio. Copiar por cima apagaria\n'
-  printf '    as permissões dele. Onde entram a statusline e os hooks?\n'
+  printf '  %s!%s %-32s already exists\n\n' "$ylw" "$rst" "$label"
+  printf '    The project has its own settings.json. Copying over it would erase\n'
+  printf '    its permissions. Where should the statusline and hooks go?\n'
   [ "${scan%%:*}" = "partial" ] \
     && printf '    %s(%s)%s\n' "$dim" "${scan#partial:}" "$rst"
   printf '\n'
-  printf '      %s1%s  .claude/settings.local.json  (não versionado — recomendado)\n' "$bold" "$rst"
-  printf '      %s2%s  .claude/settings.json        (mescla no que já está lá)\n' "$bold" "$rst"
-  printf '      %s3%s  pular                        (resolvo à mão depois)\n\n' "$bold" "$rst"
-  printf '    escolha [1/2/3]: '
+  printf '      %s1%s  .claude/settings.local.json  (not versioned — recommended)\n' "$bold" "$rst"
+  printf '      %s2%s  .claude/settings.json        (merge into what is already there)\n' "$bold" "$rst"
+  printf '      %s3%s  skip                         (I will handle it by hand later)\n\n' "$bold" "$rst"
+  printf '    choice [1/2/3]: '
   local a; read -r a
   local out
   case "$a" in
     1|"") out="$loc" ;;
     2)    out="$tgt" ;;
-    *)    printf '\n  %s—%s statusline e hooks não foram instalados\n' "$ylw" "$rst"; return ;;
+    *)    printf '\n  %s—%s statusline and hooks were not installed\n' "$ylw" "$rst"; return ;;
   esac
 
   local res
-  res="$(merge_settings "$pkg" "$out")" || die "falhou ao mesclar: ${res#ERRO:}"
+  res="$(merge_settings "$pkg" "$out")" || die "merge failed: ${res#ERROR:}"
   printf '\n  %s✓%s %s: %s\n' "$grn" "$rst" "${out#$dest/}" "${res#OK:}"
 
   if [ "$out" = "$loc" ]; then
     grep -qs 'settings\.local\.json' "$dest/.gitignore" 2>/dev/null \
       || { echo '.claude/settings.local.json' >> "$dest/.gitignore"
-           printf '  %s✓%s .gitignore: settings.local.json ignorado\n' "$grn" "$rst"; }
+           printf '  %s✓%s .gitignore: settings.local.json ignored\n' "$grn" "$rst"; }
   fi
 }
 
-# Mescla só o que falta. Nunca remove chave, nunca troca valor que já existe,
-# e rodar duas vezes não duplica hook.
+# Merges only what is missing. It never removes a key, never replaces a value
+# that already exists, and running it twice does not duplicate a hook. An old
+# package hook (Portuguese text) counts as present, so it is not duplicated.
 merge_settings() {
-  python3 - "$1" "$2" <<'PY'
+  python3 - "$SETTINGS_LEGACY_PY" "$1" "$2" <<'PY'
 import json, os, sys
-src = json.load(open(sys.argv[1], encoding="utf-8"))
-path = sys.argv[2]
+exec(sys.argv[1])
+src = json.load(open(sys.argv[2], encoding="utf-8"))
+path = sys.argv[3]
 dst = {}
 if os.path.exists(path):
     try:
         dst = json.load(open(path, encoding="utf-8"))
     except Exception as e:
-        print(f"ERRO:{os.path.basename(path)} não é JSON válido ({e})"); sys.exit(1)
+        print(f"ERROR:{os.path.basename(path)} is not valid JSON ({e})"); sys.exit(1)
     if not isinstance(dst, dict):
-        print(f"ERRO:{os.path.basename(path)} não tem um objeto na raiz"); sys.exit(1)
+        print(f"ERROR:{os.path.basename(path)} does not have an object at the root"); sys.exit(1)
 
 notes = []
 if "statusLine" in src:
     if "statusLine" not in dst:
-        dst["statusLine"] = src["statusLine"]; notes.append("statusline adicionada")
+        dst["statusLine"] = src["statusLine"]; notes.append("statusline added")
     elif dst["statusLine"] != src["statusLine"]:
-        notes.append("statusline própria mantida")
+        notes.append("own statusline kept")
 
 def key(o): return json.dumps(o, sort_keys=True, ensure_ascii=False)
 
@@ -929,50 +1016,50 @@ if src_hooks:
         cur = dst_hooks.setdefault(event, [])
         seen = {key(c) for c in cur}
         for b in blocks:
-            if key(b) not in seen:
+            if key(b) not in seen and legacy(b) not in seen:
                 cur.append(b); added.append(event)
     dst["hooks"] = dst_hooks
-    notes.append("hooks " + ", ".join(sorted(set(added))) + " adicionados" if added
-                 else "hooks já presentes")
+    notes.append("hooks " + ", ".join(sorted(set(added))) + " added" if added
+                 else "hooks already present")
 
 with open(path, "w", encoding="utf-8") as f:
     json.dump(dst, f, ensure_ascii=False, indent=2); f.write("\n")
-print("OK:" + ("; ".join(notes) if notes else "nada a fazer"))
+print("OK:" + ("; ".join(notes) if notes else "nothing to do"))
 PY
 }
 
-# O 'git worktree add' materializa a branch base, então a worktree recebe só o
-# que está commitado nela. Arquivo do pacote que ficou de fora simplesmente não
-# existe lá dentro, e o sintoma aparece longe da causa: o orquestrador abre e
-# não encontra o comando de planejar. Aviso antes de criar, porque depois o conserto é
-# refazer a tarefa.
+# 'git worktree add' materializes the base branch, so the worktree gets only
+# what is committed there. A package file that was left out simply does not
+# exist inside it, and the symptom shows up far from the cause: the
+# orchestrator opens and does not find the planning command. Warn before
+# creating, because afterward the fix is to redo the task.
 #
-# O .ai/implementer.md e o .ai/decisions.md não entram na checagem: esses o
-# 'open' copia à mão para dentro da worktree logo abaixo, e por isso sobrevivem
-# sem commit.
+# .ai/implementer.md and .ai/decisions.md are not part of the check: 'open'
+# copies those into the worktree by hand right below, so they survive without
+# a commit.
 warn_uncommitted_package() {
-  local root="$1" base="$2" p faltando=""
+  local root="$1" base="$2" p missing=""
   for p in .claude/commands .claude/aif-worker.json .agents/skills .codex .opencode REASONIX.md; do
     [ -e "$root/$p" ] || continue
     if [ -z "$(git -C "$root" ls-tree -r --name-only "$base" -- "$p" 2>/dev/null)" ]; then
-      faltando="$faltando
-    $p — não está commitado em $base"
+      missing="$missing
+    $p — not committed on $base"
     elif [ -n "$(git -C "$root" status --porcelain -- "$p" 2>/dev/null)" ]; then
-      faltando="$faltando
-    $p — tem alterações não commitadas"
+      missing="$missing
+    $p — has uncommitted changes"
     fi
   done
-  [ -n "$faltando" ] || return 0
+  [ -n "$missing" ] || return 0
 
-  printf '\n%s!  a worktree vai nascer sem isto:%s%s\n\n' "$ylw" "$rst" "$faltando"
-  printf '   A worktree é um checkout de %s: o que não está commitado lá não\n' "$base"
-  printf '   aparece dentro dela, e o orquestrador abre sem os comandos.\n\n'
-  printf '   Cancele com Ctrl-C, commite, e rode o open de novo:\n\n'
+  printf '\n%s!  the worktree will be born without this:%s%s\n\n' "$ylw" "$rst" "$missing"
+  printf '   The worktree is a checkout of %s: what is not committed there does not\n' "$base"
+  printf '   show up inside it, and the orchestrator opens without the commands.\n\n'
+  printf '   Cancel with Ctrl-C, commit, and run open again:\n\n'
   printf '     %sgit -C "%s" add .claude .agents .codex .opencode REASONIX.md && git -C "%s" commit%s\n\n' \
     "$bold" "$root" "$root" "$rst"
-  printf '   continuar assim mesmo? [s/N] '
+  printf '   continue anyway? [y/N] '
   local a; read -r a
-  case "$a" in s|S|y|Y) printf '\n' ;; *) die "cancelado; nada foi criado" ;; esac
+  case "$a" in y|Y|s|S) printf '\n' ;; *) die "cancelled; nothing was created" ;; esac
 }
 
 cmd_open() {
@@ -981,41 +1068,41 @@ cmd_open() {
     case "$1" in
       --orchestrator)
         requested_orchestrator="${2:-}"
-        [ -n "$requested_orchestrator" ] || die "--orchestrator exige claude, codex ou opencode"
+        [ -n "$requested_orchestrator" ] || die "--orchestrator requires claude, codex or opencode"
         shift 2
         ;;
       --orchestrator=*) requested_orchestrator="${1#*=}"; shift ;;
       --worker)
         requested_worker="${2:-}"
-        [ -n "$requested_worker" ] || die "--worker exige reasonix ou claude"
+        [ -n "$requested_worker" ] || die "--worker requires reasonix or claude"
         shift 2
         ;;
       --worker=*) requested_worker="${1#*=}"; shift ;;
-      -*) die "opção desconhecida: $1" ;;
-      *) [ -z "$desc" ] || die "a descrição deve ser um único argumento entre aspas"; desc="$1"; shift ;;
+      -*) die "unknown option: $1" ;;
+      *) [ -z "$desc" ] || die "the description must be a single quoted argument"; desc="$1"; shift ;;
     esac
   done
-  [ -n "$desc" ] || die "uso: aif open [--orchestrator <nome>] [--worker <nome>] \"<descrição da tarefa>\""
+  [ -n "$desc" ] || die "usage: aif open [--orchestrator <name>] [--worker <name>] \"<task description>\""
   local root; root="$(repo_root)"
   git -C "$root" rev-parse HEAD >/dev/null 2>&1 \
-    || die "o repositório não tem commits ainda; faça o commit inicial primeiro"
+    || die "the repository has no commits yet; make the initial commit first"
   if [ -f "$(state_file)" ]; then
     read_state
     [ -n "$ACCEPTED" ] \
-      && die "a tarefa '$SLUG' foi aceita mas não integrada. Integre com 'aif land' ou descarte com 'aif drop'."
-    die "a tarefa '$SLUG' ainda está ativa. Finalize com 'aif accept' ou descarte com 'aif drop'."
+      && die "task '$SLUG' was accepted but not integrated. Integrate it with 'aif land' or discard it with 'aif drop'."
+    die "task '$SLUG' is still active. Finish it with 'aif accept' or discard it with 'aif drop'."
   fi
   if [ -n "$requested_orchestrator" ]; then
     set_orchestrator "$requested_orchestrator" \
-      || die "orquestrador inválido: $requested_orchestrator. Use claude, codex ou opencode."
-    printf '\n%s✓%s orquestrador desta tarefa: %s\n\n' "$grn" "$rst" "$ORCH_NAME"
+      || die "invalid orchestrator: $requested_orchestrator. Use claude, codex or opencode."
+    printf '\n%s✓%s orchestrator for this task: %s\n\n' "$grn" "$rst" "$ORCH_NAME"
   else
     choose_orchestrator
   fi
   if [ -n "$requested_worker" ]; then
     set_worker "$requested_worker" \
-      || die "worker inválido: $requested_worker. Use reasonix ou claude."
-    printf '%s✓%s worker desta tarefa: %s\n\n' "$grn" "$rst" "$WORKER_NAME"
+      || die "invalid worker: $requested_worker. Use reasonix or claude."
+    printf '%s✓%s worker for this task: %s\n\n' "$grn" "$rst" "$WORKER_NAME"
   else
     choose_worker
   fi
@@ -1023,31 +1110,31 @@ cmd_open() {
   slug="$(make_slug "$desc")"
   branch="$BRANCH_PREFIX/$slug"
   base="$(base_branch)"
-  # Namespace por projeto. Sem ele, todo repositório que divide o mesmo
-  # diretório-pai divide também o .ai-flow-worktrees/, e duas tarefas com a
-  # mesma descrição em projetos irmãos disputam o mesmo caminho.
+  # Namespace per project. Without it, every repository sharing the same parent
+  # directory also shares .ai-flow-worktrees/, and two tasks with the same
+  # description in sibling projects fight over the same path.
   local proj; proj="$(basename "$root")"
   wt="$(cd "$root" && mkdir -p "$WORKTREE_DIR/$proj" && cd "$WORKTREE_DIR/$proj" && pwd)/$slug"
 
   git -C "$root" show-ref --quiet "refs/heads/$branch" \
-    && die "a branch $branch já existe"
-  # git worktree add cria a branch e só depois tropeça num caminho ocupado,
-  # deixando uma branch órfã para trás. Melhor descobrir antes.
-  [ -e "$wt" ] && die "já existe algo em $wt — remova ou use outra descrição"
+    && die "branch $branch already exists"
+  # git worktree add creates the branch and only then trips over an occupied
+  # path, leaving an orphan branch behind. Better to find out first.
+  [ -e "$wt" ] && die "something already exists at $wt — remove it or use another description"
   warn_uncommitted_package "$root" "$base"
   git -C "$root" worktree add -b "$branch" "$wt" "$base" >/dev/null
   mkdir -p "$wt/.ai"
   [ -f "$root/.ai/decisions.md" ] && cp "$root/.ai/decisions.md" "$wt/.ai/decisions.md" || true
   [ -f "$root/.ai/implementer.md" ] && cp "$root/.ai/implementer.md" "$wt/.ai/implementer.md" || true
-  # As travas do worker (deny, skills) vivem no reasonix.toml, que é local e
-  # ignorado — até a v1.39.4, o Reasonix grava nele cada "Always allow". Sem
-  # esta cópia a worktree nasceria sem elas.
+  # The worker's guardrails (deny, skills) live in reasonix.toml, which is local
+  # and ignored — up to v1.39.4, Reasonix writes each "Always allow" into it.
+  # Without this copy the worktree would be born without them.
   [ -f "$root/reasonix.toml" ] && cp "$root/reasonix.toml" "$wt/reasonix.toml" || true
 
   mkdir -p "$root/.aif"
   local ign
-  # O .claude/settings.local.json é onde o Claude Code grava cada "sempre
-  # permitir" — do worker e do orquestrador — dentro da worktree.
+  # .claude/settings.local.json is where Claude Code writes each "always allow"
+  # — from the worker and from the orchestrator — inside the worktree.
   for ign in ".aif/" ".ai/current-task.md" ".ai/review.json" ".reasonix/" "reasonix.toml" \
              ".claude/settings.local.json"; do
     grep -qsxF "$ign" "$root/.gitignore" 2>/dev/null || echo "$ign" >> "$root/.gitignore"
@@ -1060,27 +1147,28 @@ json.dump({"slug": slug, "branch": branch, "worktree": wt,
            "orchestrator": orchestrator, "worker": worker},
           open(f, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 PY
-  printf '%s✓ tarefa aberta%s\n' "$grn" "$rst"
-  printf '  branch    %s (base: %s)\n' "$branch" "$base"
-  printf '  orquestrador  %s\n' "$ORCH_NAME"
-  printf '  worker    %s\n' "$WORKER_NAME"
-  printf '  worktree  %s\n\n' "$wt"
-  printf '%sPróximo passo:%s abra os dois agentes na worktree e planeje.\n\n' "$bold" "$rst"
+  printf '%s✓ task opened%s\n' "$grn" "$rst"
+  printf '  branch        %s (base: %s)\n' "$branch" "$base"
+  printf '  orchestrator  %s\n' "$ORCH_NAME"
+  printf '  worker        %s\n' "$WORKER_NAME"
+  printf '  worktree      %s\n\n' "$wt"
+  printf '%sNext step:%s open both agents in the worktree and plan.\n\n' "$bold" "$rst"
   printf '    cd "%s"\n' "$wt"
   printf '    %s\n' "$ORCH_CMD"
   printf '    %s%s %s%s\n\n' "$dim" "$ORCH_PLAN" "$desc" "$rst"
   print_worker_launch "$wt"
 }
 
-# Como abrir o worker desta tarefa. O Reasonix é uma GUI; o Claude Code precisa
-# do comando inteiro, porque é ele que carrega as travas e o contrato.
+# How to open this task's worker. Reasonix is a GUI; Claude Code needs the
+# whole command, because the command is what loads the guardrails and the
+# contract.
 print_worker_launch() {
-  printf '  %sworker, em outro terminal:%s\n' "$dim" "$rst"
+  printf '  %sworker, in another terminal:%s\n' "$dim" "$rst"
   if [ -n "$WORKER_CMD" ]; then
     printf '    cd "%s"\n' "$1"
     printf '    %s\n\n' "$WORKER_CMD"
   else
-    printf '    %sabra o Reasonix na worktree, em modo Normal e com Workspace access%s\n\n' \
+    printf '    %sopen Reasonix in the worktree, in Normal mode with Workspace access%s\n\n' \
       "$dim" "$rst"
   fi
 }
@@ -1092,51 +1180,51 @@ cmd_status() {
   local p r
   p="$(plan_state)"; r="$(review_state)"
   printf '\n%s%s%s  %s\n' "$bold" "$SLUG" "$rst" "$DESCRIPTION"
-  printf '%sbranch %s · orquestrador %s · worker %s · worktree %s%s\n\n' \
+  printf '%sbranch %s · orchestrator %s · worker %s · worktree %s%s\n\n' \
     "$dim" "$BRANCH" "$ORCH_NAME" "$WORKER_NAME" "$WORKTREE" "$rst"
 
   if [ -n "$ACCEPTED" ]; then
-    printf '  aceita       %s✓ commitada em %s%s\n' "$grn" "$ACCEPTED" "$rst"
-    printf '  integração   %s— pendente%s\n\n' "$ylw" "$rst"
-    printf '%s→ próximo passo:%s teste a mudança de verdade e rode %saif land%s\n' \
+    printf '  accepted       %s✓ committed as %s%s\n' "$grn" "$ACCEPTED" "$rst"
+    printf '  integration    %s— pending%s\n\n' "$ylw" "$rst"
+    printf '%s→ next step:%s test the change for real and run %saif land%s\n' \
       "$bold" "$rst" "$bold" "$rst"
-    printf '  %s(mescla em %s, remove a worktree, apaga a branch)%s\n\n' "$dim" "$BASE" "$rst"
+    printf '  %s(merges into %s, removes the worktree, deletes the branch)%s\n\n' "$dim" "$BASE" "$rst"
     return
   fi
 
   case "$p" in
-    ok)      printf '  plano        %s✓ válido%s\n' "$grn" "$rst" ;;
-    missing) printf '  plano        %s— ausente%s\n' "$ylw" "$rst" ;;
-    *)       printf '  plano        %s✗ %s%s\n' "$red" "${p#invalid:}" "$rst" ;;
+    ok)      printf '  plan           %s✓ valid%s\n' "$grn" "$rst" ;;
+    missing) printf '  plan           %s— missing%s\n' "$ylw" "$rst" ;;
+    *)       printf '  plan           %s✗ %s%s\n' "$red" "${p#invalid:}" "$rst" ;;
   esac
   if has_code_changes; then
-    printf '  implementação %s✓ há mudanças de código%s\n' "$grn" "$rst"
+    printf '  implementation %s✓ code changes present%s\n' "$grn" "$rst"
   else
-    printf '  implementação %s— nada fora de .ai/%s\n' "$ylw" "$rst"
+    printf '  implementation %s— nothing outside .ai/%s\n' "$ylw" "$rst"
   fi
   case "$r" in
-    missing)   printf '  revisão      %s— ausente%s\n' "$ylw" "$rst" ;;
-    approved:*) printf '  revisão      %s✓ aprovada (%s LOW)%s\n' "$grn" "${r#approved:}" "$rst" ;;
-    changes:*) printf '  revisão      %s✗ mudanças exigidas (%s bloqueante(s))%s\n' "$red" "${r#changes:}" "$rst" ;;
-    *)         printf '  revisão      %s✗ %s%s\n' "$red" "${r#invalid:}" "$rst" ;;
+    missing)   printf '  review         %s— missing%s\n' "$ylw" "$rst" ;;
+    approved:*) printf '  review         %s✓ approved (%s LOW)%s\n' "$grn" "${r#approved:}" "$rst" ;;
+    changes:*) printf '  review         %s✗ changes required (%s blocking)%s\n' "$red" "${r#changes:}" "$rst" ;;
+    *)         printf '  review         %s✗ %s%s\n' "$red" "${r#invalid:}" "$rst" ;;
   esac
 
-  printf '\n%s→ próximo passo:%s ' "$bold" "$rst"
+  printf '\n%s→ next step:%s ' "$bold" "$rst"
   if [ "$p" != "ok" ]; then
-    printf 'no %s%s%s, dentro da worktree: %s%s %s%s\n\n' \
+    printf 'in %s%s%s, inside the worktree: %s%s %s%s\n\n' \
       "$cyn" "$ORCH_NAME" "$rst" "$bold" "$ORCH_PLAN" "$DESCRIPTION" "$rst"
   elif ! has_code_changes; then
-    printf 'no %s%s%s: cole o bloco que o %s imprimiu.\n\n' \
+    printf 'in the %s%s%s: paste the block %s printed.\n\n' \
       "$cyn" "$WORKER_LABEL" "$rst" "$ORCH_NAME"
     print_worker_launch "$WORKTREE"
   elif [ "$r" = "missing" ]; then
-    printf 'no %s%s%s: %s%s%s\n\n' "$cyn" "$ORCH_NAME" "$rst" "$bold" "$ORCH_REVIEW" "$rst"
+    printf 'in %s%s%s: %s%s%s\n\n' "$cyn" "$ORCH_NAME" "$rst" "$bold" "$ORCH_REVIEW" "$rst"
   else
     case "$r" in
-      approved:*) printf 'rode %saif accept%s para commitar.\n\n' "$bold" "$rst" ;;
-      changes:*)  printf 'no %s%s%s: cole o bloco de correção que o %s imprimiu.\n\n' \
+      approved:*) printf 'run %saif accept%s to commit.\n\n' "$bold" "$rst" ;;
+      changes:*)  printf 'in the %s%s%s: paste the fix block %s printed.\n\n' \
                     "$cyn" "$WORKER_LABEL" "$rst" "$ORCH_NAME" ;;
-      *)          printf 'o %s.ai/review.json%s está inválido; peça ao %s para reescrevê-lo.\n\n' \
+      *)          printf '%s.ai/review.json%s is invalid; ask %s to rewrite it.\n\n' \
                     "$bold" "$rst" "$ORCH_NAME" ;;
     esac
   fi
@@ -1145,121 +1233,121 @@ cmd_status() {
 cmd_verify() {
   read_state
   local p r; p="$(plan_state)"; r="$(review_state)"
-  [ "$p" = "ok" ] || die "plano inválido: ${p#*:}"
+  [ "$p" = "ok" ] || die "invalid plan: ${p#*:}"
   case "$r" in
-    missing)    die "não há .ai/review.json — nada a validar" ;;
-    invalid:*)  die "review.json inválido: ${r#invalid:}" ;;
-    changes:*)  printf '%s✗ mudanças exigidas (%s bloqueante(s))%s\n' "$red" "${r#changes:}" "$rst"; return 1 ;;
-    approved:*) printf '%s✓ aprovado (%s observações LOW)%s\n' "$grn" "${r#approved:}" "$rst" ;;
+    missing)    die "there is no .ai/review.json — nothing to validate" ;;
+    invalid:*)  die "invalid review.json: ${r#invalid:}" ;;
+    changes:*)  printf '%s✗ changes required (%s blocking)%s\n' "$red" "${r#changes:}" "$rst"; return 1 ;;
+    approved:*) printf '%s✓ approved (%s LOW observations)%s\n' "$grn" "${r#approved:}" "$rst" ;;
   esac
 }
 
 cmd_accept() {
   read_state
-  cmd_verify >/dev/null || die "a revisão não aprovou; nada foi commitado"
-  has_code_changes || die "nada a commitar: nenhum arquivo mudou fora de .ai/"
-  # O plano e o veredito são efêmeros e por worktree. Commitá-los faz a tarefa
-  # seguinte nascer com o plano e o `approved` da anterior — e um review.json
-  # de outra tarefa abre este mesmo portão por engano. O .reasonix/ é estado
-  # local do app do worker (títulos de tópico, timestamps): não pertence ao
-  # histórico do projeto, e o worker o escreve dentro da worktree. O
-  # reasonix.toml também: o 'open' o copia para cá e, até a v1.39.4, o Reasonix
-  # grava nele cada "Always allow", com caminho absoluto. O
-  # .claude/settings.local.json é o equivalente do Claude Code, worker ou
-  # orquestrador.
-  # Nada de ':(exclude)' aqui: um pathspec de exclusão faz o git tratar esses
-  # caminhos como nomeados à mão e recusar o add inteiro quando eles estão no
-  # .gitignore — que é justamente onde 'aif open' os põe. Adiciona tudo e
-  # tira esses do índice depois, o que vale nos dois casos.
+  cmd_verify >/dev/null || die "the review did not approve; nothing was committed"
+  has_code_changes || die "nothing to commit: no file changed outside .ai/"
+  # The plan and the verdict are ephemeral and per worktree. Committing them
+  # makes the next task start with the previous task's plan and `approved` —
+  # and a review.json from another task opens this same gate by mistake.
+  # .reasonix/ is local state of the worker's app (topic titles, timestamps):
+  # it does not belong in the project history, and the worker writes it inside
+  # the worktree. The same goes for reasonix.toml: 'open' copies it here and, up
+  # to v1.39.4, Reasonix writes each "Always allow" into it, with an absolute
+  # path. .claude/settings.local.json is the Claude Code equivalent, for the
+  # worker or the orchestrator.
+  # No ':(exclude)' here: an exclude pathspec makes git treat those paths as
+  # named by hand and refuse the whole add when they are in .gitignore — which
+  # is exactly where 'aif open' puts them. Add everything and take those out of
+  # the index afterward, which works in both cases.
   git -C "$WORKTREE" add -A -- .
   git -C "$WORKTREE" reset -q -- .ai/current-task.md .ai/review.json .reasonix reasonix.toml \
     .claude/settings.local.json
   git -C "$WORKTREE" commit -q -m "$COMMIT_PREFIX: $DESCRIPTION"
   local sha; sha="$(git -C "$WORKTREE" rev-parse --short HEAD)"
   mark_accepted "$sha"
-  printf '%s✓ %s commitado em %s%s\n\n' "$grn" "$sha" "$BRANCH" "$rst"
+  printf '%s✓ %s committed on %s%s\n\n' "$grn" "$sha" "$BRANCH" "$rst"
 
-  printf '%s⚠  aceito não é testado.%s A revisão leu o diff; ela não rodou o código.\n' "$ylw" "$rst"
-  printf '   Antes de integrar, exercite a mudança de verdade — a suíte de testes e\n'
-  printf '   o sistema rodando como roda em produção: mesma configuração, mesmos\n'
-  printf '   dados, mesmos serviços externos. Nada disso foi verificado até aqui.\n\n'
+  printf '%s⚠  accepted is not tested.%s The review read the diff; it did not run the code.\n' "$ylw" "$rst"
+  printf '   Before integrating, exercise the change for real — the test suite and\n'
+  printf '   the system running the way it runs in production: same configuration,\n'
+  printf '   same data, same external services. None of that has been checked yet.\n\n'
   printf '     cd "%s"\n' "$WORKTREE"
-  printf '     git diff %s...%s   %s# o que exatamente vai entrar%s\n\n' \
+  printf '     git diff %s...%s   %s# exactly what is going to land%s\n\n' \
     "$BASE" "$BRANCH" "$dim" "$rst"
 
-  printf '%sQuando estiver convencido:%s  %saif land%s\n' "$bold" "$rst" "$bold" "$rst"
-  printf '   %smescla %s em %s, remove a worktree e apaga a branch.%s\n' \
+  printf '%sWhen you are convinced:%s  %saif land%s\n' "$bold" "$rst" "$bold" "$rst"
+  printf '   %smerges %s into %s, removes the worktree and deletes the branch.%s\n' \
     "$dim" "$BRANCH" "$BASE" "$rst"
-  printf '   %spara descartar em vez de integrar: aif drop%s\n\n' "$dim" "$rst"
+  printf '   %sto discard instead of integrating: aif drop%s\n\n' "$dim" "$rst"
 }
 
 cmd_land() {
   read_state
   [ -n "$ACCEPTED" ] \
-    || die "a tarefa '$SLUG' ainda não foi aceita. Rode 'aif accept' primeiro."
+    || die "task '$SLUG' has not been accepted yet. Run 'aif accept' first."
   refuse_if_inside "$WORKTREE"
 
   local root err; root="$(repo_root)"
-  # Não exijo árvore limpa: o próprio 'aif open' deixa o .gitignore sujo, e o
-  # git já recusa checkout e merge que perderiam trabalho local. Deixo ele
-  # julgar e repasso o motivo.
+  # I do not require a clean tree: 'aif open' itself leaves .gitignore dirty,
+  # and git already refuses a checkout or merge that would lose local work. I
+  # let it judge and pass the reason along.
   [ -e "$root/.git/MERGE_HEAD" ] \
-    && die "há um merge em andamento em $root; conclua ou aborte antes de integrar"
+    && die "there is a merge in progress in $root; finish or abort it before integrating"
 
   local cur; cur="$(git -C "$root" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
   if [ "$cur" != "$BASE" ]; then
     err="$(git -C "$root" checkout "$BASE" 2>&1)" \
-      || die "não consegui mudar para $BASE no repositório principal:
+      || die "could not switch to $BASE in the main repository:
 
 $err"
-    printf '%s(troquei %s → %s no repositório principal)%s\n' \
-      "$dim" "${cur:-HEAD destacado}" "$BASE" "$rst"
+    printf '%s(switched %s → %s in the main repository)%s\n' \
+      "$dim" "${cur:-detached HEAD}" "$BASE" "$rst"
   fi
 
   if ! err="$(git -C "$root" merge --no-edit "$BRANCH" 2>&1)"; then
-    # Se conflitou de verdade, desfaz. Se o git recusou antes de mexer em
-    # qualquer coisa (mudanças locais no caminho), não há o que desfazer.
+    # If it really conflicted, undo it. If git refused before touching anything
+    # (local changes in the way), there is nothing to undo.
     git -C "$root" merge --abort >/dev/null 2>&1 || true
-    die "não consegui mesclar $BRANCH em $BASE; nada mudou.
+    die "could not merge $BRANCH into $BASE; nothing changed.
 
 $err
 
-    Se foi conflito, atualize a branch da tarefa primeiro:
+    If it was a conflict, update the task branch first:
       git -C \"$WORKTREE\" rebase $BASE
-    resolva os conflitos lá e rode 'aif land' de novo."
+    resolve the conflicts there and run 'aif land' again."
   fi
   local sha; sha="$(git -C "$root" rev-parse --short HEAD)"
 
   git -C "$root" worktree remove --force "$WORKTREE"
   git -C "$root" branch -d "$BRANCH" >/dev/null 2>&1 \
-    || printf '%saviso: não consegui apagar %s; apague à mão se quiser%s\n' \
+    || printf '%swarning: could not delete %s; delete it by hand if you want%s\n' \
          "$ylw" "$BRANCH" "$rst"
-  rmdir "$(dirname "$WORKTREE")" 2>/dev/null || true   # se foi a última tarefa
+  rmdir "$(dirname "$WORKTREE")" 2>/dev/null || true   # if it was the last task
   rm -f "$(state_file)"
 
-  printf '\n%s✓ %s integrado em %s (%s)%s\n' "$grn" "$BRANCH" "$BASE" "$sha" "$rst"
-  printf '  worktree removida · branch apagada\n\n'
-  printf '  publicar:  %sgit push origin %s%s\n\n' "$bold" "$BASE" "$rst"
+  printf '\n%s✓ %s integrated into %s (%s)%s\n' "$grn" "$BRANCH" "$BASE" "$sha" "$rst"
+  printf '  worktree removed · branch deleted\n\n'
+  printf '  publish:  %sgit push origin %s%s\n\n' "$bold" "$BASE" "$rst"
 }
 
 cmd_drop() {
   read_state
   refuse_if_inside "$WORKTREE"
-  [ -n "$ACCEPTED" ] && printf '%saviso: esta tarefa foi aceita (%s) e o trabalho será perdido.%s\n' \
+  [ -n "$ACCEPTED" ] && printf '%swarning: this task was accepted (%s) and the work will be lost.%s\n' \
     "$ylw" "$ACCEPTED" "$rst"
-  printf 'remover a worktree %s e a branch %s? [s/N] ' "$WORKTREE" "$BRANCH"
-  read -r a; case "$a" in s|S|y|Y) ;; *) echo "cancelado"; return ;; esac
+  printf 'remove the worktree %s and the branch %s? [y/N] ' "$WORKTREE" "$BRANCH"
+  read -r a; case "$a" in y|Y|s|S) ;; *) echo "cancelled"; return ;; esac
   git -C "$(repo_root)" worktree remove --force "$WORKTREE"
   git -C "$(repo_root)" branch -D "$BRANCH" >/dev/null 2>&1 || true
-  rmdir "$(dirname "$WORKTREE")" 2>/dev/null || true   # se foi a última tarefa
+  rmdir "$(dirname "$WORKTREE")" 2>/dev/null || true   # if it was the last task
   rm -f "$(state_file)"
-  printf '%s✓ removidos%s\n' "$grn" "$rst"
+  printf '%s✓ removed%s\n' "$grn" "$rst"
 }
 
-# ${1+"$@"} e não "$@": o bash 3.2 que vem no macOS trata "$@" como variável
-# não definida sob 'set -u' quando não sobrou nenhum parâmetro. Sem o guarda,
-# um 'aif install' sem argumento morria com "unbound variable" em vez de
-# imprimir o uso. Em bash 4.4+ as duas formas são equivalentes.
+# ${1+"$@"} and not "$@": the bash 3.2 that ships with macOS treats "$@" as an
+# unset variable under 'set -u' when no parameter is left. Without the guard,
+# an 'aif install' without arguments died with "unbound variable" instead of
+# printing the usage. In bash 4.4+ both forms are equivalent.
 case "${1:-status}" in
   install) shift; cmd_install ${1+"$@"} ;;
   open)   shift; cmd_open ${1+"$@"} ;;
@@ -1272,11 +1360,11 @@ case "${1:-status}" in
   version|--version|-V) printf 'aif %s\n' "$AIF_VERSION" ;;
   -h|--help|help)
     printf '%saif %s%s\n\n' "$bold" "$AIF_VERSION" "$rst"
-    # Sem sed: o BSD sed do macOS não aceita 'q' no meio de um bloco.
+    # No sed: macOS's BSD sed does not accept 'q' in the middle of a block.
     n=0
     while IFS= read -r l; do
       n=$((n + 1)); [ "$n" -lt 3 ] && continue
       case "$l" in '#'*) l="${l#\#}"; printf '%s\n' "${l# }" ;; *) break ;; esac
     done < "$0" ;;
-  *) die "comando desconhecido: $1 (tente: aif --help)" ;;
+  *) die "unknown command: $1 (try: aif --help)" ;;
 esac

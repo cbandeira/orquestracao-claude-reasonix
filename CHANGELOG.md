@@ -16,6 +16,22 @@ Semantics:
   exists. Reinstalling is optional.
 - **PATCH** — fixes behavior, messages or portability.
 
+## 1.5.1 — 2026-12-07
+
+- `aif` messages are now in English: help, menus, `status`, validator errors, the
+  `install` checklist and warnings, and the `land`/`drop` messages. Code comments
+  were translated too. Confirmations show `[y/N]` and still accept `s`.
+- The Claude Code and Codex notifications are now in English ("Finished — check
+  the handoff", "Needs your attention").
+- The documentation, prompts and worker contract are in English (PR #4). The worker
+  status lines are now `READY`, `PLAN CONFLICT` and `BLOCKED`, and the reviewer
+  prints `APPROVED` or `REJECTED`. `aif` does not parse these lines.
+- `aif install` recognizes the notification hooks of earlier versions, with the
+  Portuguese text, as already installed and does not add duplicates next to them.
+  `aif install --force` replaces only those hooks with the English ones.
+- To receive everything in an already installed project, run `aif install --force`
+  and reapply the test command from `REASONIX.md.bak`.
+
 ## 1.5.0 — 2026-10-10
 
 - The Claude Code worker now uses **Haiku 5.5 at medium effort**, instead of
