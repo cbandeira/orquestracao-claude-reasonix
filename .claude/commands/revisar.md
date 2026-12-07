@@ -83,7 +83,7 @@ English; `summary`, `description` and `recommendation` may be in any language.
 
 Print — and nothing else — the status line and the code block below. The user
 copies the whole block to the worker: no `/goal`, no frame lines. The worker's
-permanent rules already reach it through `REASONIX.md`; do not repeat them.
+permanent rules already reach it through `WORKER.md`; do not repeat them.
 
 ````
 REJECTED (<n> blocking) → send the worker to fix. Paste into the worker session:

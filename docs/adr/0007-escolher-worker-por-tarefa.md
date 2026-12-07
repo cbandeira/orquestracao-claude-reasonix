@@ -1,7 +1,8 @@
 # ADR-0007 — Choose the worker per task
 
 - Status: Accepted (the Claude worker's model and effort were replaced by
-  [ADR-0009](0009-worker-claude-com-haiku.md))
+  [ADR-0009](0009-worker-claude-com-haiku.md); the Reasonix option was replaced
+  by OpenCode in [ADR-0010](0010-trocar-reasonix-por-opencode-como-worker.md))
 - Date: 2026-09-30
 
 ## Context

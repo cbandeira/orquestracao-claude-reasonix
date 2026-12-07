@@ -1,6 +1,6 @@
 # ADR-0008 — Block Git options before the subcommand in the Reasonix deny rules
 
-- Status: Accepted
+- Status: Superseded by [ADR-0010](0010-trocar-reasonix-por-opencode-como-worker.md)
 - Date: 2026-09-30
 
 ## Context

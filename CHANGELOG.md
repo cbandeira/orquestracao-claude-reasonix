@@ -1,7 +1,7 @@
 # Changelog
 
 Versions of the whole package — the `aif` script, the prompts in `.claude/` and
-`.opencode/`, `.agents/`, `.codex/`, `REASONIX.md` and `settings.json`. They
+`.opencode/`, `.agents/`, `.codex/`, `WORKER.md` and `settings.json`. They
 evolve together: a new contract usually requires new validation, so it makes no
 sense to version each piece separately.
 
@@ -15,6 +15,36 @@ Semantics:
 - **MINOR** — adds a command, field or validation without invalidating what
   exists. Reinstalling is optional.
 - **PATCH** — fixes behavior, messages or portability.
+
+## 2.0.0 — 2026-12-07
+
+- **The Reasonix worker was dropped; OpenCode replaces it** as the default
+  worker. `aif open` offers `OpenCode (desktop app, implementador agent)` and
+  `Claude Code + claude-haiku-5-5`. `--worker` and `AIF_WORKER` accept
+  `opencode` and `claude`; `reasonix` is refused with an explanation. See
+  ADR-0010.
+- New `.opencode/agents/implementador.md`: the OpenCode worker agent. Its prompt
+  sends it to `WORKER.md`, and its `permission` rules deny commit, push, merge,
+  rebase and reset (also with options before the subcommand), any `aif` call,
+  edits to `.ai/review.json`, paths outside the worktree and the `planejar` and
+  `revisar` skills. The rules hold under auto-approval and over a broad `allow`
+  in the project or global OpenCode config.
+- `REASONIX.md` is now `WORKER.md`. The Claude Code worker command uses
+  `--append-system-prompt-file WORKER.md`.
+- `reasonix.toml` is gone from the package, and `install` no longer merges it or
+  ignores it in `.gitignore`; `open` no longer copies it into the worktree.
+- For the OpenCode worker, `open` and `status` print an `xdg-open` (`open` on
+  macOS) of an `opencode://open-project` link that opens the worktree in the
+  desktop app, plus the `opencode <worktree>` alternative. The OpenCode
+  orchestrator also opens in the desktop app, through a link that types
+  `/planejar <task>` in.
+- Tasks opened with the Reasonix worker, or before the worker choice, continue
+  on OpenCode. `accept` still leaves `.reasonix/` and `reasonix.toml` out of the
+  commit for projects that have them.
+- **Upgrade (required before the next task):** run `aif install --force`. It
+  creates `WORKER.md` from `REASONIX.md`, keeping your test command, installs the
+  `implementador` agent and lists `REASONIX.md` and `reasonix.toml` for you to
+  remove. Then commit: `git add WORKER.md .opencode && git rm REASONIX.md`.
 
 ## 1.5.1 — 2026-12-07
 

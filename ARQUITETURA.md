@@ -1,13 +1,13 @@
 # aif architecture
 
 This document describes the architecture in force for the framework as of
-version 1.4.1. The step-by-step operating guide is in `PASSO-A-PASSO.md`; the
+version 2.0.0. The step-by-step operating guide is in `PASSO-A-PASSO.md`; the
 reasons behind the structural decisions are recorded in `docs/adr/`.
 
 ## Goal and boundaries
 
 `aif` coordinates a development cycle with a human in the loop: an orchestrator
-plans and reviews, a worker — Reasonix or Claude Code — implements, and the user
+plans and reviews, a worker — OpenCode or Claude Code — implements, and the user
 controls the commit and integration gates.
 
 The framework deliberately does not:
@@ -75,26 +75,35 @@ invocation without duplicating the protocol:
 ### Worker
 
 The worker is chosen per task, just like the orchestrator. Both workers fulfill
-the same contract — `REASONIX.md` → `.ai/implementer.md` → active plan — and
+the same contract — `WORKER.md` → `.ai/implementer.md` → active plan — and
 receive the same pasted block. They differ in the transport of the contract and
 the mechanism of the guardrails.
 
-#### Reasonix
+#### OpenCode
 
-Reasonix reads `REASONIX.md`, `.ai/implementer.md`, the active plan and the
+OpenCode runs as the `implementador` agent, defined in
+`.opencode/agents/implementador.md`, which belongs to the package and is tracked
+in git. The agent's prompt sends it to `WORKER.md` at the start of every
+session; from there it reads `.ai/implementer.md`, the active plan and the
 optional permanent decisions. It implements only the contract it received, runs
 the configured suite, and does not review, commit, push or integrate.
 
-It runs in Normal mode — never Goal, which has no default round limit in
-Reasonix — with the permission set to Workspace access. The pasted block carries
-only the request and the plan's constraints; the permanent rules arrive through
-`REASONIX.md`, which Reasonix loads on its own. `reasonix.toml` turns the
-prohibitions into `deny` rules and prevents the model from invoking skills on its
-own. It is local state, outside git — up to Reasonix v1.39.4, Reasonix wrote each
-"Always allow" into it; from v1.39.5 on, it writes to
-`~/.reasonix/project-grants.json` — and `aif open` copies it from the root into
-the worktree. From v1.39.5 on, a project file only restricts: its `deny` is added
-to the global config's, instead of replacing it.
+The agent's `permission` rules are the guardrails: `deny` for commit, push,
+merge, rebase and reset — with and without options before the subcommand — for
+`aif`, for edits to `.ai/review.json`, for paths outside the worktree
+(`external_directory`) and for the `planejar` and `revisar` skills. OpenCode
+evaluates the rules after the project's and global `permission` blocks, and the
+last matching rule wins, so a broad `allow` there does not reopen them, and
+auto-approval only covers what is not denied. A compound command is denied when
+any of its parts is.
+
+The user prefers the desktop app: `aif` prints an `opencode://open-project`
+link to the worktree, and the app asks before opening the folder. The link
+cannot choose the agent, so the user picks `implementador` in the session; the
+default agent, Build, has no guardrails. OpenCode keeps sessions and "always
+allow" outside the project; the runtime files it creates in `.opencode/`
+(`node_modules`, `package.json`) are covered by the `.opencode/.gitignore` it
+writes itself. The model is the one chosen in the app.
 
 #### Claude Code
 
@@ -103,7 +112,7 @@ with the command `aif` prints: model from `AIF_WORKER_MODEL` (default
 `claude-haiku-5-5`, always by full ID) and effort from `AIF_WORKER_EFFORT`
 (default `medium`), passed through `CLAUDE_CODE_EFFORT_LEVEL` in the command
 itself so that a shell variable cannot override it; permission `acceptEdits`;
-`REASONIX.md` in the system prompt via `--append-system-prompt-file`; and the
+`WORKER.md` in the system prompt via `--append-system-prompt-file`; and the
 guardrails from `.claude/aif-worker.json` via `--settings`. That file belongs to
 the package and is tracked in git. It is not merged into `.claude/settings.json`,
 because the write deny on `.ai/review.json` would also block `/revisar` for a
@@ -167,7 +176,8 @@ accepted SHA.
 
 - slug, branch and worktree path;
 - description and base branch;
-- chosen orchestrator and worker (tasks without a `worker` use Reasonix);
+- chosen orchestrator and worker (tasks without a `worker`, or with the
+  dropped `reasonix`, continue on OpenCode);
 - accepted SHA, when there is one.
 
 The file is local and ignored by Git. `land` and `drop` end the task and remove it.
@@ -189,9 +199,9 @@ agent wrote `approved`.
 ### Implementation
 
 The diff outside `.ai/` is the worker's product. `aif accept` excludes from the
-commit `.ai/current-task.md`, `.ai/review.json`, `.reasonix/`, `reasonix.toml`
-and `.claude/settings.local.json`, and `aif status` does not count the last three
-as code changes.
+commit `.ai/current-task.md`, `.ai/review.json` and `.claude/settings.local.json`,
+plus `.reasonix/` and `reasonix.toml`, left by the Reasonix worker in projects
+from before 2.0; `aif status` does not count the last three as code changes.
 
 ## Security boundaries
 
@@ -202,10 +212,11 @@ limit:
 - OpenCode restricts tools and paths through the project agents;
 - Codex uses a profile with read access to the worktree, network disabled, and
   writes limited to `.ai/`;
-- Reasonix receives `deny` rules from `reasonix.toml` for commit, push, merge,
-  rebase, reset, `aif` and `.ai/review.json`, valid in any permission mode. Each
-  Git subcommand also has wildcard rules for the variants with options before it,
-  such as `git -c … commit`. The Reasonix sandbox limits writes to the worktree;
+- the OpenCode worker receives `deny` rules from the `implementador` agent for
+  commit, push, merge, rebase, reset, `aif`, `.ai/review.json`, paths outside the
+  worktree and the `planejar` and `revisar` skills, valid even under
+  auto-approval. Each Git subcommand also has wildcard rules for the variants
+  with options before it, such as `git -c … commit`;
 - the Claude Code worker receives the same prohibitions as `permissions.deny` from
   `.claude/aif-worker.json` — including variants such as `git -c … commit`, plus
   the `planejar` and `revisar` skills — valid in any permission mode;
@@ -226,9 +237,9 @@ The sources of truth are:
 
 - registry behavior: `aif`;
 - planning and review protocol: `.claude/commands/`;
-- worker contract: `.ai/implementer.md` and `REASONIX.md`;
-- worker guardrails: the package's `reasonix.toml`, merged into the project's
-  local copy, and `.claude/aif-worker.json`;
+- worker contract: `.ai/implementer.md` and `WORKER.md`;
+- worker guardrails: `.opencode/agents/implementador.md` and
+  `.claude/aif-worker.json`;
 - adapters: `.opencode/`, `.agents/skills/` and `.codex/`;
 - operation: `PASSO-A-PASSO.md`;
 - architectural decisions: `docs/adr/`.
@@ -254,3 +265,5 @@ implementation.
 - [ADR-0006 — Run the worker in Normal mode with a lean contract](docs/adr/0006-worker-em-modo-normal-com-contrato-enxuto.md)
 - [ADR-0007 — Choose the worker per task](docs/adr/0007-escolher-worker-por-tarefa.md)
 - [ADR-0008 — Block Git options before the subcommand in the Reasonix deny rules](docs/adr/0008-barrar-opcoes-do-git-no-deny-do-reasonix.md)
+- [ADR-0009 — Use Haiku at medium effort for the Claude Code worker](docs/adr/0009-worker-claude-com-haiku.md)
+- [ADR-0010 — Replace the Reasonix worker with OpenCode](docs/adr/0010-trocar-reasonix-por-opencode-como-worker.md)

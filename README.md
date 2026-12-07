@@ -28,9 +28,14 @@ mkdir -p ~/.local/bin && cp aif ~/.local/bin/aif && chmod +x ~/.local/bin/aif
 aif install /path/to/your/project
 ```
 
-Then adjust the test command in `REASONIX.md` and commit — the worktree only
-sees what is committed. In Reasonix, leave the mode on Normal (no Goal or Plan
-under the **+**) and the permission on **Workspace access**.
+Then adjust the test command in `WORKER.md` and commit — the worktree only
+sees what is committed. In OpenCode, every worker session runs on the
+**implementador** agent: pick it in the agent selector before pasting the
+planner's block. Build, the default agent, has none of the worker's guardrails.
+
+Upgrading a project that used Reasonix: `aif install --force` creates
+`WORKER.md` from `REASONIX.md`, keeping your test command, and lists the
+leftovers (`REASONIX.md`, `reasonix.toml`) to remove.
 
 Dependencies: `git`, `bash` and `python3`. Runs on Linux and macOS: it uses no
 bash 4+ features and no tool whose behavior differs between GNU and BSD. On
@@ -81,21 +86,26 @@ and Codex have notifications; the package's statusline is exclusive to Claude Co
 
 ## The two workers
 
-`aif open` also asks who implements. Both read `REASONIX.md` →
+`aif open` also asks who implements. Both read `WORKER.md` →
 `.ai/implementer.md` → `.ai/current-task.md`, receive the same block and never
 commit:
 
-- **Reasonix + DeepSeek** (default): in Normal mode. The local `reasonix.toml`,
-  which `aif open` copies into the worktree, blocks commit, push, merge and `aif`
-  with `deny` rules.
+- **OpenCode** (default): in the desktop app, on the `implementador` agent.
+  `aif` prints an `opencode://` link that opens the worktree in the app (it
+  asks before opening the folder). The agent's `permission` rules, in
+  `.opencode/agents/implementador.md`, block commit, push, merge, rebase,
+  reset, `aif`, writes to `.ai/review.json` and to paths outside the worktree.
+  The model is the one you pick in the app — DeepSeek keeps the cost of the
+  old Reasonix worker.
 - **Claude Code + Haiku**: in a second Claude session, with Haiku 5.5 at medium
   effort, opened with the command that `aif` prints. The same `deny` rules come
   from `.claude/aif-worker.json`, loaded only in that session.
 
-In both cases the rules apply in any permission mode. The Claude worker costs
-nothing beyond the subscription, but it spends the same quota as the
-orchestrator. Reasonix is cheap and saves that quota. For automation:
-`aif open --worker claude "<task>"`.
+In both cases the rules apply even when the tool auto-approves everything else.
+The Claude worker costs nothing beyond the subscription, but it spends the same
+quota as the orchestrator; OpenCode with a cheap model saves that quota. For
+automation: `aif open --worker claude "<task>"`. The OpenCode orchestrator also
+opens in the desktop app, with `/planejar <task>` already typed in.
 
 ## Files
 
@@ -105,10 +115,9 @@ orchestrator. Reasonix is cheap and saves that quota. For automation:
 | `.claude/commands/` | the prompts for `/planejar` and `/revisar` |
 | `.agents/skills/` | the `$planejar` and `$revisar` Codex Skills |
 | `.codex/` | write profile restricted to `.ai/` and Codex notifications |
-| `.opencode/` | symlinks to the same prompts + the tool guardrails |
+| `.opencode/` | symlinks to the same prompts, the orchestrator guardrails and the `implementador` worker agent |
 | `.ai/implementer.md` | the worker's permanent contract |
-| `REASONIX.md` | the worker's entry contract: Reasonix loads it on its own, Claude through the system prompt |
-| `reasonix.toml` | Reasonix `deny` rules and skills only via `/skill` — local, outside git |
+| `WORKER.md` | the worker's entry contract and test command: the OpenCode agent reads it first, Claude gets it through the system prompt |
 | `.claude/aif-worker.json` | `deny` rules for the Claude Code worker, loaded only in its session |
 | `.claude/settings.json` | statusline and notifications (Claude Code) |
 | `ARQUITETURA.md` | components, boundaries, state and system flow |

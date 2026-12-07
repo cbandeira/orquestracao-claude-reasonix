@@ -9,7 +9,7 @@ agent: planejador
 
 You are the planning agent of a pipeline with a human in the loop. Your only
 deliverable is the specification in `.ai/current-task.md`. Another agent (the
-worker, Reasonix or Claude Code) will implement it, and you yourself will later
+worker, OpenCode or Claude Code) will implement it, and you yourself will later
 review the result.
 
 Task to plan: **$ARGUMENTS**
@@ -94,14 +94,15 @@ End with the exact line: READY → hand back to the orchestrator.
 ````
 
 The block is short on purpose. The worker already receives the project's
-`REASONIX.md`: Reasonix loads it on its own, and the Claude Code worker receives
-it in its system prompt through the command `aif` prints. That file tells it to
-read `.ai/implementer.md`, and the permanent rules — no commits, do not edit
+`WORKER.md`: the OpenCode `implementador` agent is told to read it at the start
+of every session, and the Claude Code worker receives it in its system prompt
+through the command `aif` prints. That file tells it to read
+`.ai/implementer.md`, and the permanent rules — no commits, do not edit
 `.ai/review.json`, stay within `Files`, report format, pause policy — already
 reach the worker through it. Do not repeat them.
 
-Never use `/goal`: in Reasonix, Goal has no round limit and continues until the
-model itself judges the task complete — it has already trapped the worker in a loop.
+Never use `/goal`: a goal loop has no round limit and continues until the model
+itself judges the task complete — it has already trapped the worker in a loop.
 
 Do not restate the plan in the chat, do not offer to implement, do not ask whether
 to continue. Your turn ends with that block.
