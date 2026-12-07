@@ -1,5 +1,5 @@
 ---
-description: Planejador do loop manual — lê o código e escreve só .ai/current-task.md
+description: Planner for the manual loop — reads the code and writes only .ai/current-task.md
 mode: primary
 permission:
   read: allow
@@ -18,10 +18,10 @@ permission:
   websearch: deny
 ---
 
-Equivalente ao `allowed-tools` do mesmo comando no Claude Code. O prompt do
-papel vive em `.opencode/commands/planejar.md` — este arquivo só define o que
-o planejador tem permissão de fazer.
+Equivalent to the `allowed-tools` of the same command in Claude Code. The role's
+prompt lives in `.opencode/commands/planejar.md` — this file only defines what
+the planner is allowed to do.
 
-A regra que importa é a da seção `edit`: o planejador escreve o contrato e
-nada mais. `bash` nega tudo por padrão e reabre só os quatro comandos de
-leitura, porque no OpenCode a última regra que casa é a que vale.
+The rule that matters is the one in the `edit` section: the planner writes the
+contract and nothing else. `bash` denies everything by default and reopens only
+the four read-only commands, because in OpenCode the last matching rule is the one that applies.

@@ -1,5 +1,5 @@
 ---
-description: Revisor do loop manual — julga o diff e escreve só .ai/review.json
+description: Reviewer for the manual loop — judges the diff and writes only .ai/review.json
 mode: primary
 permission:
   read: allow
@@ -18,9 +18,9 @@ permission:
   websearch: deny
 ---
 
-Equivalente ao `allowed-tools` do mesmo comando no Claude Code. O prompt do
-papel vive em `.opencode/commands/revisar.md` — este arquivo só define o que
-o revisor tem permissão de fazer.
+Equivalent to the `allowed-tools` of the same command in Claude Code. The role's
+prompt lives in `.opencode/commands/revisar.md` — this file only defines what
+the reviewer is allowed to do.
 
-`aif status` é leitura; `aif accept` e `aif land` continuam sendo do usuário, e
-o `bash` acima os recusa junto com todo o resto.
+`aif status` is read-only; `aif accept` and `aif land` remain the user's, and the
+`bash` rules above refuse them along with everything else.

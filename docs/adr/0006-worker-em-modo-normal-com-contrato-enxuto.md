@@ -1,74 +1,72 @@
-# ADR-0006 — Rodar o worker em modo Normal com contrato enxuto
+# ADR-0006 — Run the worker in Normal mode with a lean contract
 
 - Status: Accepted
-- Data: 2026-09-27
+- Date: 2026-09-27
 
-## Contexto
+## Context
 
-Até a versão 1.2.0, o orquestrador terminava o planejamento e a revisão
-reprovada com um bloco `/goal` para colar no Reasonix: um *task contract*
-completo — Context, Request, Output format, Constraints e Pause policy —,
-cercado por linhas de moldura.
+Up to version 1.2.0, the orchestrator ended planning, and the rejected review,
+with a `/goal` block to paste into Reasonix: a complete *task contract* — Context,
+Request, Output format, Constraints and Pause policy — wrapped in frame lines.
 
-Na prática, o worker entrou em loop algumas vezes em Goal. A documentação do
-Reasonix confirma a causa: Goal não tem limite padrão de rodadas, turnos, tempo
-nem de rodadas sem progresso, e continua até o próprio modelo julgar a tarefa
-concluída ou travada. O teto só existe se alguém configurar
-`[agent] goal_token_budget`. O usuário passou a apagar o `/goal` e as linhas de
-moldura antes de colar, e a colar só o necessário.
+In practice, the worker sometimes looped in Goal. The Reasonix documentation
+confirms the cause: Goal has no default limit on rounds, turns, time or rounds
+without progress, and it continues until the model itself judges the task
+complete or stuck. A ceiling exists only if someone configures
+`[agent] goal_token_budget`. The user began deleting the `/goal` and the frame
+lines before pasting, and pasting only what was necessary.
 
-Boa parte do bloco também repetia o que o worker já recebe: o Reasonix carrega
-sozinho o `REASONIX.md` do projeto a cada turno, e ele aponta para
-`.ai/implementer.md`, que já define formato de saída, política de pausa e as
-proibições de commit, push e edição do veredito. Essas proibições, por sua vez,
-eram só texto: com a permissão em Full access, nada as fazia valer.
+Much of the block also repeated what the worker already receives: Reasonix loads
+the project's `REASONIX.md` on its own every turn, and that file points to
+`.ai/implementer.md`, which already defines the output format, the pause policy
+and the prohibitions on commit, push and editing the verdict. Those prohibitions,
+in turn, were only text: with Full access permission, nothing enforced them.
 
-O Reasonix, por fim, varre `.agents/` e `.claude/` do projeto atrás de skills e
-comandos, e por isso enxerga os `planejar` e `revisar` instalados para os
-orquestradores.
+Finally, Reasonix scans the project's `.agents/` and `.claude/` folders for
+skills and commands, and therefore sees the `planejar` and `revisar` files
+installed for the orchestrators.
 
-## Decisão
+## Decision
 
-O worker roda em modo Normal, sem Goal e sem Plan, com a permissão em
-Workspace access.
+The worker runs in Normal mode, with neither Goal nor Plan, and with the
+permission set to Workspace access.
 
-O handoff do orquestrador para o worker é uma linha de status fora de um bloco
-de código e, dentro dele, só o que se cola: o contrato em
-`.ai/current-task.md`, o Request, as Constraints próprias do plano e a linha de
-encerramento `PRONTO → devolva ao orquestrador.` Regras permanentes do worker
-ficam no `REASONIX.md` e no `.ai/implementer.md`, não no bloco colado.
+The handoff from the orchestrator to the worker is a status line outside a code
+block and, inside it, only what gets pasted: the contract in
+`.ai/current-task.md`, the Request, the plan's own Constraints and the closing
+line `PRONTO → devolva ao orquestrador.` Permanent worker rules live in
+`REASONIX.md` and `.ai/implementer.md`, not in the pasted block.
 
-As proibições do worker passam a ser aplicadas pela ferramenta. `aif install`
-mescla no `reasonix.toml` da raiz do projeto regras `[permissions] deny` para
-`git commit`, `push`, `merge`, `rebase`, `reset`, qualquer `aif` e escrita em
-`.ai/review.json`, e `[skills] disable_implicit_invocation = true`.
+The worker's prohibitions are now enforced by the tool. `aif install` merges into
+the project root's `reasonix.toml` `[permissions] deny` rules for `git commit`,
+`push`, `merge`, `rebase`, `reset`, any `aif` call and writes to
+`.ai/review.json`, plus `[skills] disable_implicit_invocation = true`.
 
-Esse arquivo é estado local, não histórico: o Reasonix grava nele cada
-"Always allow", com caminho absoluto, e o cria se não existir. Por isso ele
-fica no `.gitignore`, o `aif open` o copia para dentro de cada worktree — como
-já faz com `.ai/implementer.md` — e o `aif accept` nunca o commita. A mescla é
-por chave, para preservar as regras `allow` que o Reasonix já tenha escrito.
+This file is local state, not history: Reasonix writes each "Always allow" into
+it, with an absolute path, and creates it if it does not exist. That is why it
+goes in `.gitignore`, `aif open` copies it into each worktree — as it already
+does with `.ai/implementer.md` — and `aif accept` never commits it. The merge is
+done key by key, to preserve the `allow` rules Reasonix has already written.
 
-## Consequências
+## Consequences
 
-- O turno do worker termina quando ele reporta; o limite de tentativas vem do
-  `.ai/implementer.md`, não de um orçamento de Goal.
-- O bloco colado é curto e não precisa ser editado antes de colar.
-- As regras `deny` valem em qualquer modo de permissão, inclusive Full access,
-  e em cada trecho de um comando composto.
-- No Reasonix, listas não se somam entre arquivos de config: o `deny` do
-  projeto substitui o da config global. O `install` avisa quando há regras
-  globais para copiar.
-- As travas valem só na máquina onde o `install` rodou; não viajam pelo
-  repositório para outras pessoas. É o preço de o arquivo ser também onde o
-  Reasonix guarda aprovações locais.
-- O modelo não invoca skills sozinho no projeto; o usuário ainda as chama com
-  `/skill`. Isso substitui o antigo lembrete de desabilitar, na config global,
-  as skills de review do Reasonix.
-- O ADR-0001 continua válido; muda só o formato do bloco que o usuário
-  transfere entre as interfaces.
+- The worker's turn ends when it reports; the attempt limit comes from
+  `.ai/implementer.md`, not from a Goal budget.
+- The pasted block is short and does not need editing before pasting.
+- The `deny` rules apply in any permission mode, including Full access, and to
+  every part of a compound command.
+- In Reasonix, lists do not add up across config files: the project's `deny`
+  replaces the global config's. `install` warns when there are global rules to copy.
+- The guardrails apply only on the machine where `install` ran; they do not
+  travel through the repository to other people. This is the price of the file
+  also being where Reasonix stores local approvals.
+- The model does not invoke skills on its own in the project; the user still
+  calls them with `/skill`. This replaces the old reminder to disable, in the
+  global config, Reasonix's review skills.
+- ADR-0001 remains valid; only the format of the block the user transfers
+  between interfaces changes.
 
-## Relações
+## Relations
 
-- Complementa o [ADR-0001](0001-separar-orquestracao-implementacao-e-aceite.md)
-  e o [ADR-0003](0003-usar-artefatos-como-contrato.md).
+- Complements [ADR-0001](0001-separar-orquestracao-implementacao-e-aceite.md)
+  and [ADR-0003](0003-usar-artefatos-como-contrato.md).

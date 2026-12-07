@@ -1,33 +1,33 @@
-# ADR-0009 — Usar Haiku com esforço médio no worker Claude Code
+# ADR-0009 — Use Haiku at medium effort for the Claude Code worker
 
 - Status: Accepted
-- Data: 2026-10-10
+- Date: 2026-10-10
 
-## Contexto
+## Context
 
-O ADR-0007 pôs o worker Claude Code em Sonnet com esforço médio. O argumento
-contra o worker Claude era a cota: ele é o papel que mais consome tokens, e a
-cota é a mesma do orquestrador. O Haiku 5.5 custa uma fração do Sonnet por
-token, aceita os níveis de esforço de `low` a `max` e tem como padrão o
-`medium`. O plano chega pronto do orquestrador, e o revisor confere o
-resultado. Por isso o worker não precisa do modelo mais capaz da casa.
+ADR-0007 put the Claude Code worker on Sonnet at medium effort. The argument
+against the Claude worker was quota: it is the role that consumes the most
+tokens, and the quota is the same as the orchestrator's. Haiku 5.5 costs a
+fraction of Sonnet per token, accepts effort levels from `low` to `max`, and
+defaults to `medium`. The plan arrives ready from the orchestrator, and the
+reviewer checks the result. So the worker does not need the most capable model.
 
-Ao verificar o comando, vimos que o `--effort medium` nem sempre vale. Nos
-testes, capturamos a requisição real do Claude Code com um servidor local:
+While verifying the command, we found that `--effort medium` does not always
+take effect. In tests, we captured the real Claude Code request with a local server:
 
-- Com o Claude Code 2.1.285, o alias `haiku` abre o Haiku 4.5. Esse modelo não
-  tem esforço, e a requisição sai com `budget_tokens` de 32k, sem aviso. No
-  2.1.295, o mesmo alias já abre o Haiku 5.5.
-- Com o ID completo `claude-haiku-5-5`, as duas versões enviam o Haiku 5.5 com
-  `effort: medium`. A mais antiga só avisa `unrecognized_model`.
-- `CLAUDE_CODE_EFFORT_LEVEL`, se estiver exportada no shell, vence o
-  `--effort`: com `CLAUDE_CODE_EFFORT_LEVEL=high`, a requisição saiu com
-  `effort: high` apesar de `--effort medium`.
+- With Claude Code 2.1.285, the alias `haiku` opens Haiku 4.5. That model has no
+  effort setting, and the request goes out with a `budget_tokens` of 32k, with no
+  warning. In 2.1.295, the same alias already opens Haiku 5.5.
+- With the full ID `claude-haiku-5-5`, both versions send Haiku 5.5 with
+  `effort: medium`. The older one only warns `unrecognized_model`.
+- `CLAUDE_CODE_EFFORT_LEVEL`, if exported in the shell, overrides `--effort`: with
+  `CLAUDE_CODE_EFFORT_LEVEL=high`, the request went out with `effort: high` despite
+  `--effort medium`.
 
-## Decisão
+## Decision
 
-O worker Claude Code passa a usar o Haiku 5.5 com esforço médio, e o comando
-impresso pelo `aif` fica assim:
+The Claude Code worker now uses Haiku 5.5 at medium effort, and the command
+printed by `aif` looks like this:
 
 ```bash
 CLAUDE_CODE_EFFORT_LEVEL="${AIF_WORKER_EFFORT:-medium}" \
@@ -37,40 +37,38 @@ CLAUDE_CODE_EFFORT_LEVEL="${AIF_WORKER_EFFORT:-medium}" \
   --append-system-prompt-file REASONIX.md
 ```
 
-- **Modelo pelo ID completo.** O alias depende da versão do Claude Code. O ID
-  completo funciona igual em todas as versões testadas. Trocar de geração
-  passa a ser uma edição explícita no pacote.
-- **Esforço pela variável, sem `--effort`.** A variável no começo do comando
-  vale só para a sessão do worker e se sobrepõe a qualquer valor exportado no
-  shell. Com ela, a flag fica redundante. A sintaxe `VAR=valor comando`
-  funciona em bash e zsh, no macOS e no Linux.
-- **Médio, não alto.** O `high` reduz as vezes em que o Haiku dá uma mudança
-  como pronta sem rodar os testes, mas gasta mais. O contrato do worker já
-  manda rodar o comando de testes e proíbe reportar sucesso com teste
-  vermelho, e o revisor pega o que escapar. Quem quiser outro nível usa
-  `AIF_WORKER_EFFORT`.
+- **Model by full ID.** The alias depends on the Claude Code version. The full ID
+  works the same in every version tested. Switching generations becomes an
+  explicit edit in the package.
+- **Effort through the variable, without `--effort`.** The variable at the start
+  of the command applies only to the worker's session and overrides any value
+  exported in the shell. With it, the flag is redundant. The `VAR=value command`
+  syntax works in bash and zsh, on macOS and Linux.
+- **Medium, not high.** `high` reduces the cases where Haiku calls a change done
+  without running the tests, but costs more. The worker's contract already says to
+  run the test command and forbids reporting success with failing tests, and the
+  reviewer catches what slips through. Whoever wants another level uses `AIF_WORKER_EFFORT`.
 
-O menu continua com duas opções. A segunda passa a ser `Claude Code +
-claude-haiku-5-5 (esforço medium)`. O Sonnet continua disponível por
+The menu keeps two options. The second becomes `Claude Code +
+claude-haiku-5-5 (esforço medium)`. Sonnet remains available through
 `AIF_WORKER_MODEL=sonnet`.
 
-## Consequências
+## Consequences
 
-- O worker Claude gasta bem menos cota por tarefa. O argumento do ADR-0007 a
-  favor do Reasonix, o de poupar cota, fica mais fraco, mas o Reasonix
-  continua sendo o padrão e ainda é o worker de outra família de modelo.
-- Uma revisão `changes_required` custa um `/revisar` do orquestrador. Se o
-  Haiku em `medium` gerar reprovações demais, a correção é subir o
-  `AIF_WORKER_EFFORT` ou mudar o padrão, sem mexer no fluxo.
-- Um `maxEffortLevel` nas settings, ou um teto da organização, ainda pode
-  rebaixar o esforço. Ele nunca sobe acima de `medium`.
-- Tarefas já abertas com o worker Claude guardam só `worker: claude`. O
-  `aif status` delas passa a imprimir o comando novo.
-- Um Claude Code antigo avisa `unrecognized_model`. O aviso é inofensivo, mas
-  vale manter o CLI atualizado.
+- The Claude worker spends much less quota per task. ADR-0007's argument in favor
+  of Reasonix, saving quota, gets weaker, but Reasonix remains the default and is
+  still the worker from another model family.
+- A `changes_required` review costs one `/revisar` from the orchestrator. If
+  Haiku at `medium` generates too many rejections, the fix is to raise
+  `AIF_WORKER_EFFORT` or change the default, without touching the flow.
+- A `maxEffortLevel` in the settings, or an organization-wide cap, can still lower
+  the effort. It never goes above `medium`.
+- Tasks already opened with the Claude worker store only `worker: claude`. Their
+  `aif status` now prints the new command.
+- An old Claude Code version warns `unrecognized_model`. The warning is harmless,
+  but it is worth keeping the CLI up to date.
 
-## Relações
+## Relations
 
-- Substitui o item "Modelo e esforço" do
-  [ADR-0007](0007-escolher-worker-por-tarefa.md). O resto daquele registro
-  continua valendo.
+- Replaces the "Model and effort" item of
+  [ADR-0007](0007-escolher-worker-por-tarefa.md). The rest of that record still applies.

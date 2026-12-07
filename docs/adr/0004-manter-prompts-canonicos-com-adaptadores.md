@@ -1,31 +1,28 @@
-# ADR-0004 — Manter prompts canônicos com adaptadores por ferramenta
+# ADR-0004 — Keep canonical prompts with per-tool adapters
 
 - Status: Accepted
-- Data: 2026-09-11
+- Date: 2026-09-11
 
-## Contexto
+## Context
 
-Claude Code, Codex e OpenCode descobrem comandos, Skills e permissões em
-formatos diferentes. Copiar integralmente os prompts para cada integração faria
-o comportamento divergir com o tempo.
+Claude Code, Codex and OpenCode discover commands, Skills and permissions in
+different formats. Copying the prompts in full into each integration would make
+the behavior diverge over time.
 
-## Decisão
+## Decision
 
-Manter o protocolo completo de planejamento e revisão em
-`.claude/commands/`. As demais integrações são adaptadores:
+Keep the full planning and review protocol in `.claude/commands/`. The other
+integrations are adapters:
 
-- `.opencode/commands/` usa symlinks relativos para os prompts canônicos e
-  `.opencode/agents/` define permissões;
-- `.agents/skills/` contém Skills curtas do Codex que carregam os prompts
-  canônicos;
-- `.codex/config.toml` e `.codex/hooks.json` tratam permissões e notificação,
-  sem duplicar o protocolo dos papéis.
+- `.opencode/commands/` uses relative symlinks to the canonical prompts, and
+  `.opencode/agents/` defines the permissions;
+- `.agents/skills/` contains short Codex Skills that load the canonical prompts;
+- `.codex/config.toml` and `.codex/hooks.json` handle permissions and
+  notification, without duplicating the role protocol.
 
-## Consequências
+## Consequences
 
-- Uma mudança de comportamento é feita em um único corpo de prompt.
-- Os adaptadores precisam continuar pequenos e alinhados.
-- `aif install` distribui todos os adaptadores, mesmo quando um projeto usa só
-  um orquestrador.
-- Campos específicos de uma ferramenta permanecem nas suas camadas de
-  integração.
+- A behavior change is made in a single prompt body.
+- The adapters must stay small and aligned.
+- `aif install` distributes all adapters, even when a project uses only one orchestrator.
+- Tool-specific fields remain in their integration layers.

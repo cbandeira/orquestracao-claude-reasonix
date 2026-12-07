@@ -1,255 +1,256 @@
-# Arquitetura do aif
+# aif architecture
 
-Este documento descreve a arquitetura vigente do framework a partir da versão
-1.4.1. O passo a passo de operação fica em `PASSO-A-PASSO.md`; as razões das
-decisões estruturais ficam nos registros em `docs/adr/`.
+This document describes the architecture in force for the framework as of
+version 1.4.1. The step-by-step operating guide is in `PASSO-A-PASSO.md`; the
+reasons behind the structural decisions are recorded in `docs/adr/`.
 
-## Objetivo e limites
+## Goal and boundaries
 
-O `aif` coordena um ciclo de desenvolvimento com humano no loop em que um
-orquestrador planeja e revisa, um worker — Reasonix ou Claude Code —
-implementa e o usuário controla os portões de commit e integração.
+`aif` coordinates a development cycle with a human in the loop: an orchestrator
+plans and reviews, a worker — Reasonix or Claude Code — implements, and the user
+controls the commit and integration gates.
 
-O framework deliberadamente não:
+The framework deliberately does not:
 
-- invoca modelos ou gerencia suas sessões;
-- executa push para o repositório remoto;
-- considera revisão estática equivalente a testes reais;
-- permite mais de uma tarefa ativa por repositório principal.
+- invoke models or manage their sessions;
+- push to the remote repository;
+- treat static review as equivalent to real tests;
+- allow more than one active task per main repository.
 
-## Princípios
+## Principles
 
-1. **Quem implementa não aprova.** O worker modifica o código; o orquestrador
-   produz o veredito.
-2. **O usuário abre os portões irreversíveis.** Só o usuário executa
-   `aif accept`, testa a mudança e decide por `aif land` ou `aif drop`.
-3. **Ferramentas diferentes compartilham o mesmo contrato.** Claude Code,
-   Codex e OpenCode produzem os mesmos artefatos em `.ai/`.
-4. **Cada tarefa é isolada.** Código, plano, revisão e estado local do worker
-   vivem em uma worktree dedicada.
-5. **O cartório verifica, não confia apenas no texto do agente.** O `aif`
-   revalida o schema e as severidades de `.ai/review.json` antes do commit.
+1. **Whoever implements does not approve.** The worker modifies the code; the
+   orchestrator produces the verdict.
+2. **The user opens the irreversible gates.** Only the user runs `aif accept`,
+   tests the change, and decides between `aif land` or `aif drop`.
+3. **Different tools share the same contract.** Claude Code, Codex and OpenCode
+   produce the same artifacts in `.ai/`.
+4. **Each task is isolated.** Code, plan, review and the worker's local state
+   live in a dedicated worktree.
+5. **The registry verifies; it does not rely only on the agent's text.** `aif`
+   revalidates the schema and severities of `.ai/review.json` before the commit.
 
-## Componentes
+## Components
 
-### Usuário
+### User
 
-Escolhe o orquestrador e o worker, transfere os blocos do worker entre as interfaces, aciona
-`accept`, executa os testes reais e decide integrar ou descartar. Essa presença
-é uma fronteira de segurança, não apenas uma etapa de interface.
+Chooses the orchestrator and the worker, transfers the worker's blocks between
+the interfaces, triggers `accept`, runs the real tests, and decides whether to
+integrate or discard. This presence is a security boundary, not merely an
+interface step.
 
 ### `aif`
 
-É um CLI Bash determinístico. Ele mantém o estado da tarefa, cria e remove
-worktrees, valida os artefatos, cria o commit aprovado e integra a branch. Não
-contém SDK nem subprocesso de modelo.
+A deterministic Bash CLI. It maintains the task state, creates and removes
+worktrees, validates the artifacts, creates the approved commit and integrates
+the branch. It contains no SDK and no model subprocess.
 
-Responsabilidades por comando:
+Responsibilities by command:
 
-- `install`: distribui contratos e adaptadores no projeto consumidor;
-- `open`: escolhe o orquestrador e o worker e cria branch, worktree e estado;
-- `status`: deriva a fase atual a partir dos artefatos e do diff;
-- `verify`: valida plano e veredito sem alterar Git;
-- `accept`: revalida e commita a implementação aprovada;
-- `land`: integra na base e remove worktree e branch;
-- `drop`: descarta a tarefa isolada.
+- `install`: distributes contracts and adapters into the consuming project;
+- `open`: chooses the orchestrator and the worker and creates the branch, worktree and state;
+- `status`: derives the current phase from the artifacts and the diff;
+- `verify`: validates the plan and the verdict without changing Git;
+- `accept`: revalidates and commits the approved implementation;
+- `land`: integrates into the base and removes the worktree and branch;
+- `drop`: discards the isolated task.
 
-### Orquestrador
+### Orchestrator
 
-O orquestrador tem dois papéis na mesma sessão:
+The orchestrator has two roles in the same session:
 
-- **planejador:** lê o repositório e escreve somente
-  `.ai/current-task.md`;
-- **revisor:** compara a implementação com o plano e escreve somente
+- **planner:** reads the repository and writes only `.ai/current-task.md`;
+- **reviewer:** compares the implementation with the plan and writes only
   `.ai/review.json`.
 
-Os prompts canônicos vivem em `.claude/commands/`. Cada superfície adapta a
-descoberta e a chamada sem duplicar o protocolo:
+Canonical prompts live in `.claude/commands/`. Each surface adapts discovery and
+invocation without duplicating the protocol:
 
-- Claude Code: `/planejar` e `/revisar` diretamente;
-- OpenCode: comandos em `.opencode/commands/` apontam para os prompts
-  canônicos, com permissões em `.opencode/agents/`;
-- Codex: Skills em `.agents/skills/` carregam os prompts canônicos, com o
-  perfil `aif-orchestrator` definido em `.codex/config.toml`.
+- Claude Code: `/planejar` and `/revisar` directly;
+- OpenCode: commands in `.opencode/commands/` point to the canonical prompts,
+  with permissions in `.opencode/agents/`;
+- Codex: Skills in `.agents/skills/` load the canonical prompts, with the
+  `aif-orchestrator` profile defined in `.codex/config.toml`.
 
 ### Worker
 
-O worker é escolhido por tarefa, como o orquestrador. Os dois workers cumprem o
-mesmo contrato — `REASONIX.md` → `.ai/implementer.md` → plano ativo — e recebem
-o mesmo bloco colado. Mudam o transporte do contrato e o mecanismo das travas.
+The worker is chosen per task, just like the orchestrator. Both workers fulfill
+the same contract — `REASONIX.md` → `.ai/implementer.md` → active plan — and
+receive the same pasted block. They differ in the transport of the contract and
+the mechanism of the guardrails.
 
 #### Reasonix
 
-O Reasonix lê `REASONIX.md`, `.ai/implementer.md`, o plano ativo e as decisões
-permanentes opcionais. Ele implementa somente o contrato recebido, executa a
-suíte configurada e não revisa, commita, faz push ou integra.
+Reasonix reads `REASONIX.md`, `.ai/implementer.md`, the active plan and the
+optional permanent decisions. It implements only the contract it received, runs
+the configured suite, and does not review, commit, push or integrate.
 
-Roda em modo Normal — nunca Goal, que no Reasonix não tem limite padrão de
-rodadas — com a permissão em Workspace access. O bloco colado traz só o request
-e as restrições do plano; as regras permanentes chegam pelo `REASONIX.md`, que
-o Reasonix carrega sozinho. O `reasonix.toml` transforma as proibições em
-regras `deny` e impede o modelo de invocar skills por conta própria. Ele é
-estado local, fora do git — até a v1.39.4, o Reasonix grava nele cada "Always
-allow"; a partir da v1.39.5, grava em `~/.reasonix/project-grants.json` —, e o
-`aif open` o copia da raiz para a worktree. A partir da v1.39.5, um arquivo de
-projeto só restringe: o `deny` dele se soma ao da config global, em vez de
-substituí-lo.
+It runs in Normal mode — never Goal, which has no default round limit in
+Reasonix — with the permission set to Workspace access. The pasted block carries
+only the request and the plan's constraints; the permanent rules arrive through
+`REASONIX.md`, which Reasonix loads on its own. `reasonix.toml` turns the
+prohibitions into `deny` rules and prevents the model from invoking skills on its
+own. It is local state, outside git — up to Reasonix v1.39.4, Reasonix wrote each
+"Always allow" into it; from v1.39.5 on, it writes to
+`~/.reasonix/project-grants.json` — and `aif open` copies it from the root into
+the worktree. From v1.39.5 on, a project file only restricts: its `deny` is added
+to the global config's, instead of replacing it.
 
 #### Claude Code
 
-Uma sessão do Claude Code separada da do orquestrador, aberta na worktree com o
-comando que o `aif` imprime: modelo de `AIF_WORKER_MODEL` (padrão
-`claude-haiku-5-5`, sempre pelo ID completo) e esforço de `AIF_WORKER_EFFORT`
-(padrão `medium`), passado por `CLAUDE_CODE_EFFORT_LEVEL` no próprio comando
-para que uma variável do shell não o sobrescreva, permissão `acceptEdits`,
-`REASONIX.md` no system prompt por `--append-system-prompt-file` e as travas
-de `.claude/aif-worker.json` por `--settings`. Esse arquivo é do pacote e fica
-no git. Ele não se mistura ao `.claude/settings.json` porque o deny de escrita
-em `.ai/review.json` travaria também o `/revisar` de um orquestrador Claude
-Code na mesma worktree. O "sempre permitir" grava `.claude/settings.local.json`
-na worktree, que é estado local.
+A Claude Code session separate from the orchestrator's, opened in the worktree
+with the command `aif` prints: model from `AIF_WORKER_MODEL` (default
+`claude-haiku-5-5`, always by full ID) and effort from `AIF_WORKER_EFFORT`
+(default `medium`), passed through `CLAUDE_CODE_EFFORT_LEVEL` in the command
+itself so that a shell variable cannot override it; permission `acceptEdits`;
+`REASONIX.md` in the system prompt via `--append-system-prompt-file`; and the
+guardrails from `.claude/aif-worker.json` via `--settings`. That file belongs to
+the package and is tracked in git. It is not merged into `.claude/settings.json`,
+because the write deny on `.ai/review.json` would also block `/revisar` for a
+Claude Code orchestrator in the same worktree. "Always allow" writes
+`.claude/settings.local.json` in the worktree, which is local state.
 
-### Git e worktrees
+### Git and worktrees
 
-A branch da tarefa usa `ai/<slug>`. A worktree fica, por padrão, fora do
-repositório em `../.ai-flow-worktrees/<projeto>/<slug>/`. O estado global da
-tarefa fica na worktree principal, em `.aif/current.json`.
+The task branch uses `ai/<slug>`. By default the worktree lives outside the
+repository, at `../.ai-flow-worktrees/<project>/<slug>/`. The global task state
+lives in the main worktree, at `.aif/current.json`.
 
-Esse desenho separa quatro coisas:
+This design separates four things:
 
-- a base, que permanece estável durante a implementação;
-- a branch da tarefa, que contém somente a mudança aceita;
-- os artefatos efêmeros, que permanecem fora do histórico;
-- o estado do cartório, que sobrevive à troca de terminal ou interface.
+- the base, which stays stable during implementation;
+- the task branch, which contains only the accepted change;
+- the ephemeral artifacts, which stay out of the history;
+- the registry state, which survives a change of terminal or interface.
 
-## Fluxo de execução
+## Execution flow
 
 ```mermaid
 sequenceDiagram
-    actor H as Usuário
+    actor H as User
     participant A as aif
-    participant O as Orquestrador
+    participant O as Orchestrator
     participant R as Worker
     participant G as Git/worktree
 
-    H->>A: open + escolha do orquestrador e do worker
-    A->>G: cria branch e worktree
+    H->>A: open + choice of orchestrator and worker
+    A->>G: creates branch and worktree
     H->>O: planejar
-    O->>G: escreve current-task.md
-    O-->>H: entrega bloco do worker
-    H->>R: cola o bloco
-    R->>G: implementa e testa
+    O->>G: writes current-task.md
+    O-->>H: delivers worker block
+    H->>R: pastes the block
+    R->>G: implements and tests
     H->>O: revisar
-    O->>G: escreve review.json
-    alt mudanças exigidas
-        O-->>H: entrega bloco de correção
-        H->>R: cola correções
-        R->>G: corrige e testa
-    else aprovado
+    O->>G: writes review.json
+    alt changes required
+        O-->>H: delivers correction block
+        H->>R: pastes corrections
+        R->>G: corrects and tests
+    else approved
         H->>A: accept
-        A->>G: revalida e commita
-        H->>G: testa de verdade
+        A->>G: revalidates and commits
+        H->>G: tests for real
         H->>A: land
-        A->>G: integra e limpa
+        A->>G: integrates and cleans up
     end
 ```
 
-O loop de correção pode repetir. O `aif` não armazena uma enumeração de fase:
-`status` deriva o estado observando plano, diff, revisão e o SHA aceito.
+The correction loop may repeat. `aif` does not store a phase enumeration:
+`status` derives the state by observing the plan, the diff, the review and the
+accepted SHA.
 
-## Estado e contratos
+## State and contracts
 
-### Estado persistente da tarefa
+### Persistent task state
 
-`.aif/current.json` fica somente na worktree principal e registra:
+`.aif/current.json` lives only in the main worktree and records:
 
-- slug, branch e caminho da worktree;
-- descrição e branch base;
-- orquestrador e worker escolhidos (tarefas sem `worker` usam o Reasonix);
-- SHA aceito, quando houver.
+- slug, branch and worktree path;
+- description and base branch;
+- chosen orchestrator and worker (tasks without a `worker` use Reasonix);
+- accepted SHA, when there is one.
 
-O arquivo é local e ignorado pelo Git. `land` e `drop` encerram a tarefa e o
-removem.
+The file is local and ignored by Git. `land` and `drop` end the task and remove it.
 
-### Plano
+### Plan
 
-`.ai/current-task.md` é o contrato humano-legível do trabalho. As seções
-`## Plan` e `## Acceptance criteria` são obrigatórias porque o validador as usa
-como mínimo estrutural. O arquivo é efêmero e não entra no commit da mudança.
+`.ai/current-task.md` is the human-readable contract for the work. The
+`## Plan` and `## Acceptance criteria` sections are mandatory because the
+validator uses them as the structural minimum. The file is ephemeral and does
+not enter the change's commit.
 
-### Veredito
+### Verdict
 
-`.ai/review.json` é o portão legível por máquina. O status é `approved` ou
-`changes_required`; issues usam severidades `CRITICAL`, `HIGH`, `MEDIUM` ou
-`LOW`. Qualquer questão das três primeiras severidades bloqueia o aceite, mesmo
-se o agente tiver escrito `approved`.
+`.ai/review.json` is the machine-readable gate. Its status is `approved` or
+`changes_required`; issues use the severities `CRITICAL`, `HIGH`, `MEDIUM` or
+`LOW`. Any issue of the first three severities blocks acceptance, even if the
+agent wrote `approved`.
 
-### Implementação
+### Implementation
 
-O diff fora de `.ai/` é o produto do worker. `aif accept` exclui do commit
-`.ai/current-task.md`, `.ai/review.json`, `.reasonix/`, `reasonix.toml` e
-`.claude/settings.local.json`, e `aif status` não conta os três últimos como
-mudança de código.
+The diff outside `.ai/` is the worker's product. `aif accept` excludes from the
+commit `.ai/current-task.md`, `.ai/review.json`, `.reasonix/`, `reasonix.toml`
+and `.claude/settings.local.json`, and `aif status` does not count the last three
+as code changes.
 
-## Fronteiras de segurança
+## Security boundaries
 
-As interfaces oferecem mecanismos diferentes, mas obedecem ao mesmo limite de
-papel:
+The interfaces offer different mechanisms, but they all respect the same role
+limit:
 
-- Claude Code restringe ferramentas pelo frontmatter dos comandos;
-- OpenCode restringe ferramentas e caminhos pelos agentes de projeto;
-- Codex usa um perfil com leitura da worktree, rede desabilitada e escrita
-  limitada a `.ai/`;
-- Reasonix recebe regras `deny` do `reasonix.toml` para commit, push, merge,
-  rebase, reset, `aif` e `.ai/review.json`, válidas em qualquer modo de
-  permissão. Cada subcomando do Git tem também regras de curinga para as
-  variantes com opções antes dele, como `git -c … commit`. O sandbox do
-  Reasonix limita a escrita à worktree;
-- o worker Claude Code recebe as mesmas proibições como `permissions.deny` de
-  `.claude/aif-worker.json` — com variantes como `git -c … commit` e mais as
-  skills `planejar` e `revisar` —, válidas em qualquer modo de permissão;
-- o `aif` aplica a verificação independente final antes de criar o commit.
+- Claude Code restricts tools through the frontmatter of the commands;
+- OpenCode restricts tools and paths through the project agents;
+- Codex uses a profile with read access to the worktree, network disabled, and
+  writes limited to `.ai/`;
+- Reasonix receives `deny` rules from `reasonix.toml` for commit, push, merge,
+  rebase, reset, `aif` and `.ai/review.json`, valid in any permission mode. Each
+  Git subcommand also has wildcard rules for the variants with options before it,
+  such as `git -c … commit`. The Reasonix sandbox limits writes to the worktree;
+- the Claude Code worker receives the same prohibitions as `permissions.deny` from
+  `.claude/aif-worker.json` — including variants such as `git -c … commit`, plus
+  the `planejar` and `revisar` skills — valid in any permission mode;
+- `aif` applies the final independent check before creating the commit.
 
-Essas camadas são complementares. Permissão de ferramenta reduz o alcance do
-agente; validação do `aif` protege o portão; revisão e testes humanos cobrem o
-que nenhuma validação estrutural consegue provar.
+These layers are complementary. Tool permission reduces the agent's reach;
+`aif` validation protects the gate; human review and tests cover what no
+structural validation can prove.
 
-## Instalação e fontes de verdade
+## Installation and sources of truth
 
-O repositório deste framework é a origem do pacote. `aif install` copia ou
-mescla seus arquivos em um projeto consumidor. Sem `--force`, o destino ganha;
-com `--force`, arquivos substituídos recebem backup `.bak`. Configurações e
-hooks compartilhados são mesclados para preservar conteúdo do projeto.
+This framework's repository is the origin of the package. `aif install` copies or
+merges its files into a consuming project. Without `--force`, the destination
+wins; with `--force`, replaced files get a `.bak` backup. Shared settings and
+hooks are merged to preserve the project's content.
 
-As fontes de verdade são:
+The sources of truth are:
 
-- comportamento do cartório: `aif`;
-- protocolo de planejamento e revisão: `.claude/commands/`;
-- contrato do worker: `.ai/implementer.md` e `REASONIX.md`;
-- travas do worker: `reasonix.toml` do pacote, mesclado no local do projeto,
-  e `.claude/aif-worker.json`;
-- adaptadores: `.opencode/`, `.agents/skills/` e `.codex/`;
-- operação: `PASSO-A-PASSO.md`;
-- decisões arquiteturais: `docs/adr/`.
+- registry behavior: `aif`;
+- planning and review protocol: `.claude/commands/`;
+- worker contract: `.ai/implementer.md` and `REASONIX.md`;
+- worker guardrails: the package's `reasonix.toml`, merged into the project's
+  local copy, and `.claude/aif-worker.json`;
+- adapters: `.opencode/`, `.agents/skills/` and `.codex/`;
+- operation: `PASSO-A-PASSO.md`;
+- architectural decisions: `docs/adr/`.
 
-## Compatibilidade e evolução
+## Compatibility and evolution
 
-O CLI deve continuar compatível com Bash 3.2, Linux e macOS. Mudanças em um
-adaptador de orquestrador precisam preservar o mesmo plano, schema de revisão e
-handoff para o worker nos outros dois.
+The CLI must remain compatible with Bash 3.2, Linux and macOS. Changes to one
+orchestrator adapter must preserve the same plan, review schema and worker
+handoff across the other two.
 
-Uma mudança que altera formatos de artefato ou invariantes do fluxo exige
-atualização coordenada do `aif`, prompts, adaptadores, documentação e versão do
-pacote. Decisões estruturais novas devem ganhar um ADR antes ou junto da
-implementação.
+A change that alters artifact formats or flow invariants requires a coordinated
+update of `aif`, the prompts, the adapters, the documentation and the package
+version. New structural decisions must get an ADR before or together with the
+implementation.
 
-## Decisões relacionadas
+## Related decisions
 
-- [ADR-0001 — Separar orquestração, implementação e aceite humano](docs/adr/0001-separar-orquestracao-implementacao-e-aceite.md)
-- [ADR-0002 — Isolar cada tarefa em uma Git worktree](docs/adr/0002-isolar-tarefas-em-git-worktrees.md)
-- [ADR-0003 — Usar artefatos em disco como contrato entre agentes](docs/adr/0003-usar-artefatos-como-contrato.md)
-- [ADR-0004 — Manter prompts canônicos com adaptadores por ferramenta](docs/adr/0004-manter-prompts-canonicos-com-adaptadores.md)
-- [ADR-0005 — Escolher o orquestrador por tarefa](docs/adr/0005-escolher-orquestrador-por-tarefa.md)
-- [ADR-0006 — Rodar o worker em modo Normal com contrato enxuto](docs/adr/0006-worker-em-modo-normal-com-contrato-enxuto.md)
-- [ADR-0007 — Escolher o worker por tarefa](docs/adr/0007-escolher-worker-por-tarefa.md)
-- [ADR-0008 — Barrar opções do Git antes do subcomando no deny do Reasonix](docs/adr/0008-barrar-opcoes-do-git-no-deny-do-reasonix.md)
+- [ADR-0001 — Separate orchestration, implementation and human acceptance](docs/adr/0001-separar-orquestracao-implementacao-e-aceite.md)
+- [ADR-0002 — Isolate each task in a Git worktree](docs/adr/0002-isolar-tarefas-em-git-worktrees.md)
+- [ADR-0003 — Use on-disk artifacts as the contract between agents](docs/adr/0003-usar-artefatos-como-contrato.md)
+- [ADR-0004 — Keep canonical prompts with per-tool adapters](docs/adr/0004-manter-prompts-canonicos-com-adaptadores.md)
+- [ADR-0005 — Choose the orchestrator per task](docs/adr/0005-escolher-orquestrador-por-tarefa.md)
+- [ADR-0006 — Run the worker in Normal mode with a lean contract](docs/adr/0006-worker-em-modo-normal-com-contrato-enxuto.md)
+- [ADR-0007 — Choose the worker per task](docs/adr/0007-escolher-worker-por-tarefa.md)
+- [ADR-0008 — Block Git options before the subcommand in the Reasonix deny rules](docs/adr/0008-barrar-opcoes-do-git-no-deny-do-reasonix.md)

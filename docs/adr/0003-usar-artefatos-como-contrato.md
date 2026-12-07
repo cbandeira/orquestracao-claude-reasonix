@@ -1,31 +1,30 @@
-# ADR-0003 — Usar artefatos em disco como contrato entre agentes
+# ADR-0003 — Use on-disk artifacts as the contract between agents
 
 - Status: Accepted
-- Data: 2026-08-27
+- Date: 2026-08-27
 
-## Contexto
+## Context
 
-Os agentes rodam em aplicações independentes e não compartilham memória de
-sessão. O framework precisa transferir intenção e veredito sem depender de um
-SDK, protocolo proprietário ou acesso de um modelo à conversa do outro.
+The agents run in independent applications and share no session memory. The
+framework needs to transfer intent and verdicts without depending on an SDK, a
+proprietary protocol, or one model having access to the other's conversation.
 
-## Decisão
+## Decision
 
-Usar dois artefatos efêmeros na worktree:
+Use two ephemeral artifacts in the worktree:
 
-- `.ai/current-task.md` contém análise, plano, arquivos, testes, critérios,
-  riscos, restrições e premissas;
-- `.ai/review.json` contém status, resumo e issues com severidade.
+- `.ai/current-task.md` contains the analysis, plan, files, tests, criteria,
+  risks, constraints and assumptions;
+- `.ai/review.json` contains the status, summary and issues with severity.
 
-O `aif` valida a estrutura mínima do plano e o schema do veredito. Questões
-`CRITICAL`, `HIGH` ou `MEDIUM` sempre bloqueiam `accept`. Os dois arquivos são
-ignorados pelo Git e excluídos do commit.
+`aif` validates the minimum structure of the plan and the schema of the verdict.
+`CRITICAL`, `HIGH` or `MEDIUM` issues always block `accept`. Both files are
+ignored by Git and excluded from the commit.
 
-## Consequências
+## Consequences
 
-- Qualquer orquestrador capaz de obedecer ao contrato pode participar do fluxo.
-- O estado fica inspecionável e editável pelo usuário.
-- A compatibilidade depende da estabilidade dos títulos obrigatórios e do
-  schema JSON.
-- Mudanças no contrato exigem atualização coordenada do CLI, prompts,
-  adaptadores e documentação.
+- Any orchestrator capable of following the contract can take part in the flow.
+- The state stays inspectable and editable by the user.
+- Compatibility depends on the stability of the mandatory headings and the JSON schema.
+- Changes to the contract require coordinated updates of the CLI, prompts,
+  adapters and documentation.
