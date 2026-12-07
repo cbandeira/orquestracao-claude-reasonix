@@ -164,6 +164,10 @@ This check is by content, not by whether the file exists. That prevents the anno
 case: installing again and choosing the other file would not overwrite anything — it
 would duplicate, and every Claude Code stop would become two notifications.
 
+Package versions up to 1.5.0 installed these hooks with Portuguese notification text.
+`install` recognizes them as installed and keeps them; `aif install --force` replaces
+only those hooks with the English ones, in whichever of the two files they live.
+
 Then **adjust two things**:
 
 - in `REASONIX.md`, the project's test command. It is the last section, and the
@@ -219,7 +223,7 @@ way. The choice happens when you open each task:
 ```bash
 aif open "Add rate limiting on the login endpoint"
 
-Qual orquestrador será usado nesta tarefa?
+Which orchestrator will this task use?
 
   1  Claude Code
   2  Codex
@@ -238,10 +242,10 @@ aif open --orchestrator codex "Add rate limiting on the login endpoint"
 Right after comes the worker question:
 
 ```
-Qual worker vai implementar?
+Which worker will implement?
 
   1  Reasonix + DeepSeek
-  2  Claude Code + claude-haiku-5-5 (esforço medium)
+  2  Claude Code + claude-haiku-5-5 (effort medium)
 ```
 
 The default is Reasonix. Both fulfill the same contract, and the difference is cost and

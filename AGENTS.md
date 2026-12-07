@@ -36,9 +36,9 @@ working repository unless that lifecycle is the behavior being tested.
 Target Bash compatible with macOS and Linux; do not introduce Bash 4+-only
 features or GNU-specific command behavior. Follow the existing script style:
 two-space indentation, `snake_case` function and local-variable names, quoted
-path expansions, and small functions such as `cmd_accept`. Keep the CLI's
-user-facing messages in Portuguese, as they are today; all documentation is in
-English. Use Python 3 only where Bash would make JSON handling unsafe or unclear.
+path expansions, and small functions such as `cmd_accept`. Write user-facing
+messages, comments and documentation in English. Use Python 3 only where Bash
+would make JSON handling unsafe or unclear.
 
 ## Testing and Workflow Artifacts
 
