@@ -1,6 +1,7 @@
 # ADR-0006 — Run the worker in Normal mode with a lean contract
 
-- Status: Accepted
+- Status: Accepted (the Reasonix-specific parts were superseded by
+  [ADR-0010](0010-trocar-reasonix-por-opencode-como-worker.md))
 - Date: 2026-09-27
 
 ## Context

@@ -9,7 +9,7 @@ describes the system as it is today; the ADRs explain why it reached this design
 - Status: `Proposed`, `Accepted`, `Deprecated` or `Superseded`.
 - Accepted ADRs are not rewritten to look current. A new decision creates
   another ADR and points to the record it replaces.
-- The next number is `0010`.
+- The next number is `0011`.
 
 Each ADR contains context, decision, consequences and relations to other
 records. A new record should use this minimal structure:
@@ -38,3 +38,4 @@ records. A new record should use this minimal structure:
 - [ADR-0007 — Choose the worker per task](0007-escolher-worker-por-tarefa.md)
 - [ADR-0008 — Block Git options before the subcommand in the Reasonix deny rules](0008-barrar-opcoes-do-git-no-deny-do-reasonix.md)
 - [ADR-0009 — Use Haiku at medium effort for the Claude Code worker](0009-worker-claude-com-haiku.md)
+- [ADR-0010 — Replace the Reasonix worker with OpenCode](0010-trocar-reasonix-por-opencode-como-worker.md)

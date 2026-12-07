@@ -6,10 +6,11 @@ This repository packages a human-in-the-loop development workflow. The `aif`
 file is the executable Bash CLI and the primary implementation. `README.md`
 is the concise overview; `PASSO-A-PASSO.md` explains the full operational
 flow; `ARQUITETURA.md` describes the current architecture; `docs/adr/` records
-architectural decisions; and `CHANGELOG.md` records releases. `REASONIX.md` and
+architectural decisions; and `CHANGELOG.md` records releases. `WORKER.md` and
 `.ai/implementer.md` define the worker contract. The worker is chosen per
-task: `reasonix.toml` enforces its prohibitions as Reasonix `deny` rules, and
-`.claude/aif-worker.json` enforces them for the Claude Code worker session.
+task: `.opencode/agents/implementador.md` enforces its prohibitions as OpenCode
+`permission` rules, and `.claude/aif-worker.json` enforces them for the Claude
+Code worker session.
 Agent prompts live in `.claude/commands/`; `.opencode/commands/` and `.opencode/agents/` provide the
 OpenCode integration, while `.agents/skills/` and `.codex/` provide the Codex
 integration. Keep matching behavior aligned across all three orchestrators.
@@ -46,7 +47,9 @@ Run the relevant manual lifecycle after changing validation or Git behavior.
 `aif accept` must revalidate `.ai/review.json` and must not commit
 `.ai/current-task.md`, `.ai/review.json`, `.reasonix/`, `reasonix.toml`, or
 `.claude/settings.local.json`. These files are
-per-worktree runtime state, not package history. Keep `REASONIX.md`'s test
+per-worktree runtime state, not package history (`.reasonix/` and
+`reasonix.toml` are leftovers of the Reasonix worker in projects from before
+2.0). Keep `WORKER.md`'s test
 command as an editable template for installed projects.
 
 ## Commits and Pull Requests

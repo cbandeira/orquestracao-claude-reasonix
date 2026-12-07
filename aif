@@ -8,8 +8,9 @@
 #
 # The orchestrator (who plans and reviews) can be Claude Code, Codex or
 # OpenCode. All three read the same canonical prompt. The worker (who
-# implements) can be Reasonix + DeepSeek or Claude Code + Haiku. Both choices
-# are made at open and stored only in the task state.
+# implements) can be OpenCode, through its desktop app and the implementador
+# agent, or Claude Code + Haiku. Both choices are made at open and stored only
+# in the task state.
 #
 #   aif install <project>    copy the package into a project (--force updates)
 #   aif open "<description>" ask for orchestrator and worker, create branch + worktree
@@ -26,7 +27,7 @@
 #   AIF_WORKTREE_DIR   (default: ../.ai-flow-worktrees)
 #   AIF_COMMIT_PREFIX  (default: feat)
 #   AIF_ORCHESTRATOR   (menu default: claude, codex or opencode)
-#   AIF_WORKER         (menu default: reasonix or claude)
+#   AIF_WORKER         (menu default: opencode or claude)
 #   AIF_WORKER_MODEL   (Claude Code worker model; default: claude-haiku-5-5)
 #   AIF_WORKER_EFFORT  (Claude Code worker effort; default: medium)
 
@@ -37,7 +38,7 @@ set -euo pipefail
 # Semantics: MAJOR breaks the flow or the format of the artifacts in .ai/,
 # MINOR adds a command or field, PATCH fixes behavior.
 # The readable history lives in CHANGELOG.md, next to this file.
-AIF_VERSION="1.5.1"
+AIF_VERSION="2.0.0"
 
 BRANCH_PREFIX="${AIF_BRANCH_PREFIX:-ai}"
 WORKTREE_DIR="${AIF_WORKTREE_DIR:-../.ai-flow-worktrees}"
@@ -66,7 +67,7 @@ set_orchestrator() {
       ORCH_PLAN='$planejar'; ORCH_REVIEW='$revisar'
       ;;
     opencode)
-      ORCH_NAME="OpenCode"; ORCH_CMD="opencode"
+      ORCH_NAME="OpenCode"; ORCH_CMD=""
       ORCH_PLAN="/planejar"; ORCH_REVIEW="/revisar"
       ;;
     *) return 1 ;;
@@ -105,42 +106,44 @@ choose_orchestrator() {
   printf '%s✓%s orchestrator for this task: %s\n\n' "$grn" "$rst" "$ORCH_NAME"
 }
 
-# The worker follows the same design as the orchestrator (ADR-0007). Claude
-# Code runs in its own session, with the guardrails from .claude/aif-worker.json
-# loaded only there: in the project's settings.json, the deny on
-# .ai/review.json would also block /revisar for a Claude Code orchestrator in
-# the same worktree. REASONIX.md, which Reasonix reads on its own, reaches
-# Claude through the system prompt. The effort goes through the variable and
+# The worker follows the same design as the orchestrator (ADR-0007). OpenCode
+# runs as the implementador agent (.opencode/agents/implementador.md), whose
+# permission rules are the guardrails and whose prompt sends it to WORKER.md
+# (ADR-0010). Claude Code runs in its own session, with the guardrails from
+# .claude/aif-worker.json loaded only there: in the project's settings.json,
+# the deny on .ai/review.json would also block /revisar for a Claude Code
+# orchestrator in the same worktree. WORKER.md reaches Claude through the
+# system prompt. The effort goes through the variable and
 # not --effort because, in Claude Code, CLAUDE_CODE_EFFORT_LEVEL exported in
 # the shell overrides the flag (ADR-0009). The model uses the full ID: in an
 # old Claude Code, the haiku alias opens Haiku 4.5, which ignores the effort.
 set_worker() {
   case "$1" in
-    reasonix)
-      WORKER_NAME="Reasonix"; WORKER_LABEL="Reasonix, in Normal mode"
+    opencode)
+      WORKER_NAME="OpenCode"; WORKER_LABEL="OpenCode worker (implementador agent)"
       WORKER_CMD=""
       ;;
     claude)
       WORKER_NAME="Claude Code"; WORKER_LABEL="Claude Code worker"
-      WORKER_CMD="CLAUDE_CODE_EFFORT_LEVEL=${AIF_WORKER_EFFORT:-medium} claude --model ${AIF_WORKER_MODEL:-claude-haiku-5-5} --permission-mode acceptEdits --settings .claude/aif-worker.json --append-system-prompt-file REASONIX.md"
+      WORKER_CMD="CLAUDE_CODE_EFFORT_LEVEL=${AIF_WORKER_EFFORT:-medium} claude --model ${AIF_WORKER_MODEL:-claude-haiku-5-5} --permission-mode acceptEdits --settings .claude/aif-worker.json --append-system-prompt-file WORKER.md"
       ;;
     *) return 1 ;;
   esac
   WORKER="$1"
 }
 
-set_worker "${AIF_WORKER:-reasonix}" \
-  || die "invalid AIF_WORKER: ${AIF_WORKER:-}. Use reasonix or claude."
+set_worker "${AIF_WORKER:-opencode}" \
+  || die "invalid AIF_WORKER: ${AIF_WORKER:-}. Use opencode or claude (Reasonix was dropped in aif 2.0)."
 
 choose_worker() {
   local default_num a
   case "$WORKER" in
-    reasonix) default_num=1 ;;
+    opencode) default_num=1 ;;
     claude) default_num=2 ;;
   esac
 
   printf '%sWhich worker will implement?%s\n\n' "$bold" "$rst"
-  printf '  %s1%s  Reasonix + DeepSeek\n' "$bold" "$rst"
+  printf '  %s1%s  OpenCode %s(desktop app, implementador agent)%s\n' "$bold" "$rst" "$dim" "$rst"
   printf '  %s2%s  Claude Code + %s %s(effort %s)%s\n\n' "$bold" "$rst" \
     "${AIF_WORKER_MODEL:-claude-haiku-5-5}" "$dim" "${AIF_WORKER_EFFORT:-medium}" "$rst"
   while :; do
@@ -148,7 +151,7 @@ choose_worker() {
     if ! IFS= read -r a; then a="$default_num"; fi
     [ -n "$a" ] || a="$default_num"
     case "$a" in
-      1|reasonix|Reasonix) set_worker reasonix; break ;;
+      1|opencode|OpenCode) set_worker opencode; break ;;
       2|claude|"Claude Code"|"claude code") set_worker claude; break ;;
       *) printf '%sinvalid option; use 1 or 2.%s\n' "$red" "$rst" ;;
     esac
@@ -212,9 +215,12 @@ read_state() {
     set_orchestrator "$saved_orchestrator" \
       || die "invalid orchestrator in the task state: $saved_orchestrator"
   fi
-  # Tasks opened before the worker choice always used Reasonix.
+  # Tasks opened before the worker choice, or with the Reasonix worker dropped
+  # in 2.0, continue on OpenCode: the plan and the verdict do not depend on
+  # which worker implements them.
   local saved_worker
-  saved_worker="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("worker") or "reasonix")' "$f")"
+  saved_worker="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("worker") or "")' "$f")"
+  case "$saved_worker" in ""|reasonix) saved_worker=opencode ;; esac
   set_worker "$saved_worker" || die "invalid worker in the task state: $saved_worker"
   [ -n "$BASE" ] || BASE="$(base_branch)"
   [ -d "$WORKTREE" ] || die "the worktree is gone: $WORKTREE"
@@ -332,11 +338,12 @@ cmd_install() {
   local f
   for f in .claude/commands/planejar.md .claude/commands/revisar.md \
            .claude/settings.json .claude/aif-worker.json \
-           .ai/implementer.md REASONIX.md reasonix.toml \
+           .ai/implementer.md WORKER.md \
            .agents/skills/planejar/SKILL.md \
            .agents/skills/revisar/SKILL.md \
            .codex/config.toml .codex/hooks.json .codex/hooks/aif-notify.sh \
            .opencode/agents/planejador.md .opencode/agents/revisor.md \
+           .opencode/agents/implementador.md \
            .opencode/commands/planejar.md .opencode/commands/revisar.md; do
     [ -f "$src/$f" ] || die "$src does not look like the package root ($f is missing). Use --from."
   done
@@ -356,9 +363,9 @@ cmd_install() {
 
   # Without --force, what already exists in the destination wins: a project's
   # settings.json is worth more than the package's, and the same goes for a
-  # REASONIX.md you have already adjusted. With --force, it updates anyway,
+  # WORKER.md you have already adjusted. With --force, it updates anyway,
   # but keeps the old one in .bak — including the test command you customized
-  # in the last section of REASONIX.md, which must be reapplied afterward.
+  # in the last section of WORKER.md, which must be reapplied afterward.
   local kept=0 updated=0
   copy_keep() {
     if [ -e "$dest/$2" ]; then
@@ -415,16 +422,16 @@ cmd_install() {
   copy_keep .agents/skills/revisar/SKILL.md  .agents/skills/revisar/SKILL.md
   copy_keep .codex/hooks/aif-notify.sh .codex/hooks/aif-notify.sh
   copy_keep .ai/implementer.md           .ai/implementer.md
-  copy_keep REASONIX.md                  REASONIX.md
+  install_worker_md
   copy_keep .opencode/agents/planejador.md .opencode/agents/planejador.md
   copy_keep .opencode/agents/revisor.md    .opencode/agents/revisor.md
+  copy_keep .opencode/agents/implementador.md .opencode/agents/implementador.md
   link_keep ../../.claude/commands/planejar.md .opencode/commands/planejar.md \
             .claude/commands/planejar.md
   link_keep ../../.claude/commands/revisar.md  .opencode/commands/revisar.md \
             .claude/commands/revisar.md
 
   install_settings
-  install_reasonix_config
   install_codex_config
   install_codex_hooks
   printf '\n'
@@ -444,180 +451,70 @@ cmd_install() {
 
   warn_ignored_package
   printf '\n%sStill up to you:%s\n\n' "$bold" "$rst"
-  printf '  1. adjust the test command in the last section of %sREASONIX.md%s\n' "$bold" "$rst"
+  printf '  1. adjust the test command in the last section of %sWORKER.md%s\n' "$bold" "$rst"
   printf '     (runs from the root, finishes on its own, reliable exit code)\n'
   printf '  2. commit — the worktree only sees what is committed:\n\n'
   printf '     cd "%s"\n' "$dest"
-  printf '     git add REASONIX.md .ai .claude .agents .codex .opencode; git status --short\n\n'
+  printf '     git add WORKER.md .ai .claude .agents .codex .opencode; git status --short\n\n'
   if [ "$updated" -gt 0 ]; then
     printf '     %sthe *.bak files from --force do not belong to the project; unstage them before committing:%s\n' \
       "$dim" "$rst"
     printf "     git reset -q -- '*.bak'\n\n"
   fi
-  printf '  3. in the Reasonix bar: under %s+%s, select neither Goal nor Plan (stays Normal);\n' \
+  printf '  3. in OpenCode, the worker is the %simplementador%s agent: pick it in the agent\n' \
     "$bold" "$rst"
-  printf '     for permission, use %sWorkspace access%s (not Full access).\n\n' \
-    "$bold" "$rst"
-  printf '     %sGoal has no round limit and has already trapped the worker in a loop; Plan%s\n' \
+  printf '     selector of each worker session before pasting the planner'"'"'s block.\n\n'
+  printf '     %sBuild, the default agent, has none of the worker'"'"'s guardrails: it may%s\n' \
     "$dim" "$rst"
-  printf '     %sreplans what the orchestrator already planned. Full access turns off%s\n' \
-    "$dim" "$rst"
-  printf '     %stool approval: only the deny in reasonix.toml is left.%s\n\n' \
-    "$dim" "$rst"
-  if global_reasonix_deny && ! reasonix_sums_deny; then
-    printf '  %s!  your global Reasonix config has deny rules. Before v1.39.5, the%s\n' \
-      "$ylw" "$rst"
-    printf '  %s   deny in reasonix.toml replaces them in this project: copy them there or%s\n' \
-      "$ylw" "$rst"
-    printf '  %s   update Reasonix, which adds the two lists together from that version on.%s\n\n' \
-      "$ylw" "$rst"
+  printf '     %scommit, push or edit .ai/review.json.%s\n\n' "$dim" "$rst"
+  if [ -e "$dest/REASONIX.md" ] || [ -e "$dest/reasonix.toml" ]; then
+    printf '  %s!  Reasonix leftovers, no longer used by aif: remove them%s\n' "$ylw" "$rst"
+    [ -e "$dest/REASONIX.md" ] \
+      && printf '     git -C "%s" rm -q REASONIX.md   %s# or rm, if untracked%s\n' "$dest" "$dim" "$rst"
+    [ -e "$dest/reasonix.toml" ] \
+      && printf '     rm "%s/reasonix.toml"\n' "$dest"
+    printf '\n'
   fi
   printf '  %sEach orchestrator'"'"'s folders are inert for the other two.%s\n' \
     "$dim" "$rst"
   printf '  %saif open will ask which one to use for each new task, and also the%s\n' \
     "$dim" "$rst"
-  printf '  %sworker: Reasonix or Claude Code. For Claude Code, it prints the command%s\n' \
+  printf '  %sworker: OpenCode or Claude Code. For OpenCode, it prints the link that%s\n' \
+    "$dim" "$rst"
+  printf '  %sopens the worktree in the desktop app; for Claude Code, the command%s\n' \
     "$dim" "$rst"
   printf '  %sthat loads the guardrails from .claude/aif-worker.json.%s\n\n' "$dim" "$rst"
 }
 
-# reasonix.toml is local state, like .reasonix/: up to v1.39.4, Reasonix writes
-# each "Always allow" into it, with an absolute path, and creates it if it does
-# not exist (from v1.39.5 on, it writes to ~/.reasonix/project-grants.json).
-# That is why it stays outside git, and 'open' copies it into each worktree.
-# The merge is per key, not per section, because the typical existing file was
-# written by Reasonix itself, with a [permissions] holding only allow: we add
-# the missing deny and disable_implicit_invocation and leave the rest alone. A
-# key that already exists stays, except with --force, which replaces only its
-# value and keeps the previous file in .bak.
-install_reasonix_config() {
-  local pkg="$src/reasonix.toml"
-  local tgt="$dest/reasonix.toml"
-  local label="reasonix.toml" result
-  if [ ! -e "$tgt" ]; then
-    cp "$pkg" "$tgt"
-    printf '  %s✓%s %-32s copied\n' "$grn" "$rst" "$label"
-  elif diff -q "$pkg" "$tgt" >/dev/null 2>&1; then
-    printf '  %s✓%s %-32s up to date\n' "$grn" "$rst" "$label"
-  else
-    [ "$force" = "1" ] && cp "$tgt" "$tgt.bak"
-    result="$(python3 - "$pkg" "$tgt" "$force" <<'PY'
-import re, sys
-pkg_path, tgt_path, force = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
-pkg = open(pkg_path, encoding="utf-8").read().splitlines()
-lines = open(tgt_path, encoding="utf-8").read().splitlines()
-
-def value_end(block, i):
-    """Index of the last line of the value that starts at block[i] (multiline arrays)."""
-    depth, quote = 0, None
-    j = i
-    while j < len(block):
-        text = block[j] if j > i else block[j].split("=", 1)[1]
-        k = 0
-        while k < len(text):
-            c = text[k]
-            if quote:
-                if c == "\\" and quote == '"':
-                    k += 1
-                elif c == quote:
-                    quote = None
-            elif c in "\"'":
-                quote = c
-            elif c == "#":
-                break
-            elif c == "[":
-                depth += 1
-            elif c == "]":
-                depth -= 1
-            k += 1
-        if depth <= 0:
-            return j
-        j += 1
-    return len(block) - 1
-
-def section_range(block, name):
-    start = None
-    for idx, line in enumerate(block):
-        m = re.match(r"\s*\[([^]]+)\]\s*(#.*)?$", line)
-        if m:
-            if start is not None:
-                return start, idx
-            if m.group(1).strip() == name:
-                start = idx
-    return (start, len(block)) if start is not None else (None, None)
-
-def key_at(block, lo, hi, key):
-    for idx in range(lo + 1, hi):
-        if re.match(r"\s*" + re.escape(key) + r"\s*=", block[idx]):
-            return idx
-    return None
-
-def pkg_value(section, key):
-    lo, hi = section_range(pkg, section)
-    i = key_at(pkg, lo, hi, key)
-    return pkg[i:value_end(pkg, i) + 1]
-
-report = []
-for section, key in (("permissions", "deny"), ("skills", "disable_implicit_invocation")):
-    value = pkg_value(section, key)
-    lo, hi = section_range(lines, section)
-    if lo is None:
-        if key == "deny":
-            value = ["# aif: worker guardrail. Replaces the global deny in this project."] + value
-        lines += ["", "[" + section + "]"] + value
-        report.append(key + ":added")
-        continue
-    i = key_at(lines, lo, hi, key)
-    if i is None:
-        if key == "deny":
-            value = ["# aif: worker guardrail. Replaces the global deny in this project."] + value
-        lines[lo + 1:lo + 1] = value
-        report.append(key + ":added")
-    elif force:
-        lines[i:value_end(lines, i) + 1] = value
-        report.append(key + ":replaced")
-    else:
-        report.append(key + ":kept")
-
-open(tgt_path, "w", encoding="utf-8").write("\n".join(lines).rstrip() + "\n")
-print(" ".join(report))
+# WORKER.md replaced REASONIX.md in 2.0 (ADR-0010). A project that still has
+# only the old file gets the new one with its own test command carried over:
+# the last section is the only part meant to be edited. Otherwise it is a
+# package file like the others.
+install_worker_md() {
+  if [ -e "$dest/WORKER.md" ] || [ ! -f "$dest/REASONIX.md" ]; then
+    copy_keep WORKER.md WORKER.md
+    return
+  fi
+  local carried
+  carried="$(python3 - "$src/WORKER.md" "$dest/REASONIX.md" "$dest/WORKER.md" <<'PY'
+import sys
+pkg, old, out = sys.argv[1:4]
+head = "## Test command"
+new = open(pkg, encoding="utf-8").read()
+prev = open(old, encoding="utf-8").read()
+carried = head in prev and head in new
+if carried:
+    new = new[:new.index(head)] + prev[prev.index(head):]
+open(out, "w", encoding="utf-8").write(new)
+print("yes" if carried else "no")
 PY
 )"
-    local item added="" replaced="" same=""
-    for item in $result; do
-      case "$item" in
-        *:added)    added="$added ${item%:*}" ;;
-        *:replaced) replaced="$replaced ${item%:*}" ;;
-        *:kept)     same="$same ${item%:*}" ;;
-      esac
-    done
-    if [ -n "$added" ]; then
-      printf '  %s✓%s %-32s merged:%s\n' "$grn" "$rst" "$label" "$added"
-    fi
-    if [ -n "$replaced" ]; then
-      printf '  %s↻%s %-32s updated:%s %s(backup in %s.bak)%s\n' \
-        "$grn" "$rst" "$label" "$replaced" "$dim" "$label" "$rst"
-      updated=$((updated + 1))
-    elif [ "$force" = "1" ]; then
-      rm -f "$tgt.bak"
-    fi
-    if [ -n "$same" ]; then
-      printf '  %s—%s %-32s already defines%s, kept\n' "$ylw" "$rst" "$label" "$same"
-      printf '     %scompare with the package; --force replaces only those values%s\n' "$dim" "$rst"
-      kept=$((kept + 1))
-    fi
-  fi
-  # Local state does not go into the history: it goes in .gitignore, and a file
-  # someone has already committed has to leave the index.
-  if git -C "$dest" rev-parse --show-toplevel >/dev/null 2>&1; then
-    grep -qsxF 'reasonix.toml' "$dest/.gitignore" \
-      || { echo 'reasonix.toml' >> "$dest/.gitignore"
-           printf '  %s✓%s .gitignore: reasonix.toml ignored\n' "$grn" "$rst"; }
-    if git -C "$dest" ls-files --error-unmatch reasonix.toml >/dev/null 2>&1; then
-      printf '  %s!%s reasonix.toml is committed; Reasonix may write to it. Remove it from the index:\n' \
-        "$ylw" "$rst"
-      printf '     %sgit -C "%s" rm --cached reasonix.toml%s\n' "$dim" "$dest" "$rst"
-    fi
+  if [ "$carried" = "yes" ]; then
+    printf '  %s✓%s %-32s created from REASONIX.md %s(test command carried over)%s\n' \
+      "$grn" "$rst" "WORKER.md" "$dim" "$rst"
+  else
+    printf '  %s✓%s %-32s copied %s(REASONIX.md had no test command section; set it by hand)%s\n' \
+      "$grn" "$rst" "WORKER.md" "$dim" "$rst"
   fi
 }
 
@@ -628,12 +525,13 @@ PY
 warn_ignored_package() {
   git -C "$dest" rev-parse --show-toplevel >/dev/null 2>&1 || return 0
   local p hits=""
-  for p in REASONIX.md .ai/implementer.md \
+  for p in WORKER.md .ai/implementer.md \
            .claude/commands/planejar.md .claude/commands/revisar.md .claude/aif-worker.json \
            .agents/skills/planejar/SKILL.md .agents/skills/revisar/SKILL.md \
            .codex/config.toml .codex/hooks.json .codex/hooks/aif-notify.sh \
            .opencode/commands/planejar.md .opencode/commands/revisar.md \
-           .opencode/agents/planejador.md .opencode/agents/revisor.md; do
+           .opencode/agents/planejador.md .opencode/agents/revisor.md \
+           .opencode/agents/implementador.md; do
     git -C "$dest" check-ignore -q --no-index -- "$p" && hits="$hits $p"
   done
   [ -n "$hits" ] || return 0
@@ -643,33 +541,6 @@ warn_ignored_package() {
   done
   printf '     %sthe git add below complains about them, and a new file there never reaches the worktree.%s\n' \
     "$dim" "$rst"
-}
-
-# True if the Reasonix on the PATH is v1.39.5 or newer. From that version on,
-# the deny in the project's reasonix.toml is added to the global config's;
-# before, it replaced it. Without a CLI on the PATH (only the desktop app) the
-# answer is "don't know", and install warns all the same.
-reasonix_sums_deny() {
-  command -v reasonix >/dev/null 2>&1 || return 1
-  reasonix --version 2>/dev/null | awk '
-    { for (i = 1; i <= NF; i++) if ($i ~ /^v?[0-9]+\.[0-9]+\.[0-9]+/) { v = $i; break } }
-    END {
-      sub(/^v/, "", v); split(v, n, /[^0-9]+/)
-      if (v == "") exit 1
-      exit !(n[1] > 1 || (n[1] == 1 && (n[2] > 39 || (n[2] == 39 && n[3] >= 5))))
-    }'
-}
-
-# True if the global Reasonix config defines a non-empty deny list in
-# [permissions]. A line heuristic: enough to decide whether to warn.
-global_reasonix_deny() {
-  local cfg="${REASONIX_HOME:-$HOME/.reasonix}/config.toml"
-  [ -f "$cfg" ] || return 1
-  awk '
-    /^[[:space:]]*\[/ { in_perm = ($0 ~ /^[[:space:]]*\[permissions\][[:space:]]*(#.*)?$/) }
-    in_perm && /^[[:space:]]*deny[[:space:]]*=/ && !/=[[:space:]]*\[[[:space:]]*\]/ { found = 1 }
-    END { exit !found }
-  ' "$cfg"
 }
 
 # The profile has its own name and does not become the project default: the
@@ -1039,7 +910,7 @@ PY
 # a commit.
 warn_uncommitted_package() {
   local root="$1" base="$2" p missing=""
-  for p in .claude/commands .claude/aif-worker.json .agents/skills .codex .opencode REASONIX.md; do
+  for p in .claude/commands .claude/aif-worker.json .agents/skills .codex .opencode WORKER.md; do
     [ -e "$root/$p" ] || continue
     if [ -z "$(git -C "$root" ls-tree -r --name-only "$base" -- "$p" 2>/dev/null)" ]; then
       missing="$missing
@@ -1055,7 +926,7 @@ warn_uncommitted_package() {
   printf '   The worktree is a checkout of %s: what is not committed there does not\n' "$base"
   printf '   show up inside it, and the orchestrator opens without the commands.\n\n'
   printf '   Cancel with Ctrl-C, commit, and run open again:\n\n'
-  printf '     %sgit -C "%s" add .claude .agents .codex .opencode REASONIX.md && git -C "%s" commit%s\n\n' \
+  printf '     %sgit -C "%s" add .claude .agents .codex .opencode WORKER.md && git -C "%s" commit%s\n\n' \
     "$bold" "$root" "$root" "$rst"
   printf '   continue anyway? [y/N] '
   local a; read -r a
@@ -1074,7 +945,7 @@ cmd_open() {
       --orchestrator=*) requested_orchestrator="${1#*=}"; shift ;;
       --worker)
         requested_worker="${2:-}"
-        [ -n "$requested_worker" ] || die "--worker requires reasonix or claude"
+        [ -n "$requested_worker" ] || die "--worker requires opencode or claude"
         shift 2
         ;;
       --worker=*) requested_worker="${1#*=}"; shift ;;
@@ -1101,7 +972,7 @@ cmd_open() {
   fi
   if [ -n "$requested_worker" ]; then
     set_worker "$requested_worker" \
-      || die "invalid worker: $requested_worker. Use reasonix or claude."
+      || die "invalid worker: $requested_worker. Use opencode or claude."
     printf '%s✓%s worker for this task: %s\n\n' "$grn" "$rst" "$WORKER_NAME"
   else
     choose_worker
@@ -1126,17 +997,12 @@ cmd_open() {
   mkdir -p "$wt/.ai"
   [ -f "$root/.ai/decisions.md" ] && cp "$root/.ai/decisions.md" "$wt/.ai/decisions.md" || true
   [ -f "$root/.ai/implementer.md" ] && cp "$root/.ai/implementer.md" "$wt/.ai/implementer.md" || true
-  # The worker's guardrails (deny, skills) live in reasonix.toml, which is local
-  # and ignored — up to v1.39.4, Reasonix writes each "Always allow" into it.
-  # Without this copy the worktree would be born without them.
-  [ -f "$root/reasonix.toml" ] && cp "$root/reasonix.toml" "$wt/reasonix.toml" || true
 
   mkdir -p "$root/.aif"
   local ign
   # .claude/settings.local.json is where Claude Code writes each "always allow"
   # — from the worker and from the orchestrator — inside the worktree.
-  for ign in ".aif/" ".ai/current-task.md" ".ai/review.json" ".reasonix/" "reasonix.toml" \
-             ".claude/settings.local.json"; do
+  for ign in ".aif/" ".ai/current-task.md" ".ai/review.json" ".claude/settings.local.json"; do
     grep -qsxF "$ign" "$root/.gitignore" 2>/dev/null || echo "$ign" >> "$root/.gitignore"
   done
   python3 - "$(state_file)" "$slug" "$branch" "$wt" "$desc" "$base" "$ORCHESTRATOR" "$WORKER" <<'PY'
@@ -1153,24 +1019,62 @@ PY
   printf '  worker        %s\n' "$WORKER_NAME"
   printf '  worktree      %s\n\n' "$wt"
   printf '%sNext step:%s open both agents in the worktree and plan.\n\n' "$bold" "$rst"
-  printf '    cd "%s"\n' "$wt"
-  printf '    %s\n' "$ORCH_CMD"
-  printf '    %s%s %s%s\n\n' "$dim" "$ORCH_PLAN" "$desc" "$rst"
+  if [ "$ORCHESTRATOR" = "opencode" ]; then
+    # The link types the planning command in without sending it.
+    printf '    %s\n' "$(desktop_open_cmd "$wt" "$ORCH_PLAN $desc")"
+    printf '    %sin the OpenCode desktop app: accept the folder and press Enter on%s\n' "$dim" "$rst"
+    printf '    %s%s %s%s\n\n' "$dim" "$ORCH_PLAN" "$desc" "$rst"
+  else
+    printf '    cd "%s"\n' "$wt"
+    printf '    %s\n' "$ORCH_CMD"
+    printf '    %s%s %s%s\n\n' "$dim" "$ORCH_PLAN" "$desc" "$rst"
+  fi
   print_worker_launch "$wt"
 }
 
-# How to open this task's worker. Reasonix is a GUI; Claude Code needs the
-# whole command, because the command is what loads the guardrails and the
-# contract.
+# The OpenCode desktop app opens folders through opencode:// links:
+# open-project opens the folder in a new session; new-session also types a
+# prompt in, without sending it. The app asks before opening either. The
+# directory must be absolute, and python3 does the URL encoding.
+opencode_link() {  # <directory> [prompt]
+  python3 - "$@" <<'PY'
+import sys
+from urllib.parse import quote, urlencode
+query = {"directory": sys.argv[1]}
+if len(sys.argv) > 2:
+    query["prompt"] = sys.argv[2]
+kind = "new-session" if "prompt" in query else "open-project"
+print("opencode://%s?%s" % (kind, urlencode(query, quote_via=quote)))
+PY
+}
+
+# The command that hands such a link to the desktop app. quote() encodes the
+# single quote too, so the link is safe inside single quotes.
+desktop_open_cmd() {  # <directory> [prompt]
+  local opener=xdg-open
+  [ "$(uname -s)" = "Darwin" ] && opener=open
+  printf "%s '%s'" "$opener" "$(opencode_link "$@")"
+}
+
+# How to open this task's worker. OpenCode opens in the desktop app, where the
+# guardrails come with the implementador agent, which the user picks in the
+# session. Claude Code needs the whole command, because the command is what
+# loads the guardrails and the contract.
 print_worker_launch() {
-  printf '  %sworker, in another terminal:%s\n' "$dim" "$rst"
-  if [ -n "$WORKER_CMD" ]; then
-    printf '    cd "%s"\n' "$1"
-    printf '    %s\n\n' "$WORKER_CMD"
-  else
-    printf '    %sopen Reasonix in the worktree, in Normal mode with Workspace access%s\n\n' \
-      "$dim" "$rst"
-  fi
+  case "$WORKER" in
+    opencode)
+      printf '  %sworker, in the OpenCode desktop app — then pick the implementador agent:%s\n' \
+        "$dim" "$rst"
+      printf '    %s\n' "$(desktop_open_cmd "$1")"
+      printf '    %sor in a terminal: opencode "%s", on the implementador agent%s\n\n' \
+        "$dim" "$1" "$rst"
+      ;;
+    *)
+      printf '  %sworker, in another terminal:%s\n' "$dim" "$rst"
+      printf '    cd "%s"\n' "$1"
+      printf '    %s\n\n' "$WORKER_CMD"
+      ;;
+  esac
 }
 
 cmd_cd() { read_state; printf '%s\n' "$WORKTREE"; }
@@ -1249,12 +1153,13 @@ cmd_accept() {
   # The plan and the verdict are ephemeral and per worktree. Committing them
   # makes the next task start with the previous task's plan and `approved` —
   # and a review.json from another task opens this same gate by mistake.
-  # .reasonix/ is local state of the worker's app (topic titles, timestamps):
-  # it does not belong in the project history, and the worker writes it inside
-  # the worktree. The same goes for reasonix.toml: 'open' copies it here and, up
-  # to v1.39.4, Reasonix writes each "Always allow" into it, with an absolute
-  # path. .claude/settings.local.json is the Claude Code equivalent, for the
-  # worker or the orchestrator.
+  # .claude/settings.local.json is where Claude Code writes each "always
+  # allow", for the worker or the orchestrator, inside the worktree.
+  # .reasonix/ and reasonix.toml are local state of the Reasonix worker
+  # dropped in 2.0; tasks and projects from before still have them around.
+  # OpenCode keeps its sessions outside the project, and the files it creates
+  # in .opencode/ (node_modules, package.json) are covered by the
+  # .opencode/.gitignore it writes itself.
   # No ':(exclude)' here: an exclude pathspec makes git treat those paths as
   # named by hand and refuse the whole add when they are in .gitignore — which
   # is exactly where 'aif open' puts them. Add everything and take those out of

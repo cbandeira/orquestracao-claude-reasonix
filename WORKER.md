@@ -15,7 +15,8 @@ everything marked `CRITICAL`, `HIGH` or `MEDIUM` before any new work.
 
 ## Never do
 
-- `git commit`, `git push`, `git merge`, `git rebase`, `git reset`
+- `git commit`, `git push`, `git merge`, `git rebase`, `git reset`, including
+  with options before the subcommand (`git -C . commit`)
 - any `aif` command — `accept` commits and `land` merges; both belong to the user
 - change files outside this worktree
 - edit `.ai/review.json`

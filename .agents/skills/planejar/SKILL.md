@@ -1,6 +1,6 @@
 ---
 name: planejar
-description: Plans a task in the aif flow and writes the contract that the worker (Reasonix or Claude Code) will implement. Use inside a worktree opened by `aif open`.
+description: Plans a task in the aif flow and writes the contract that the worker (OpenCode or Claude Code) will implement. Use inside a worktree opened by `aif open`.
 ---
 
 # Plan an aif task
